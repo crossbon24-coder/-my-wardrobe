@@ -390,11 +390,11 @@
     const ro=typeof recOpts==='function'?recOpts(t,w):{}; // 지난날 본 조합은 뒤로
     let r=recommendCombos(t,w,fill.seen,1,fill.avoid,ro);
     if(!r.length&&fill.seen.size){fill.seen=new Set();fill.avoid={tops:new Set(),bottoms:new Set(),items:new Set()};r=recommendCombos(t,w,fill.seen,1,fill.avoid,ro)}
-    if(!r.length)return say('상의와 하의를 먼저 등록해주세요');
+    const lack=weatherShortage(w,r.length?3:0);if(!r.length)return say(lack||'상의와 하의를 먼저 등록해주세요');
     const fromFill=sameSlots(draft,fill.last); // 방금 채운 그대로면 묻지 않고 바꾼다
     if(!useRec(r[0].slots,fromFill))return;
     const s=r[0].slots;fill.seen.add(r[0].key);fill.avoid.tops.add(s.top);fill.avoid.bottoms.add(s.bottom);for(const k of ['outer','shoes','bag'])if(s[k])fill.avoid.items.add(s[k]);fill.last={...EMPTY,...s};
-    const lab=el=>el&&el.selectedOptions&&el.selectedOptions[0]?el.selectedOptions[0].textContent:'';say(`추천 조합을 채웠습니다(${lab(oc)} · ${lab(we)}). 다시 누르면 다른 조합입니다.`);
+    const lab=el=>el&&el.selectedOptions&&el.selectedOptions[0]?el.selectedOptions[0].textContent:'';say(`추천 조합을 채웠습니다(${lab(oc)} · ${lab(we)}). 다시 누르면 다른 조합입니다.${lack?' '+lack:''}`);
   }
   // v5.0: 옷장 카드의 '오늘 입음'을 옷 창으로 옮겼다(사용자: 카드 버튼은 쓰지 않음). 버튼 줄은 사진 바로 아래(코디 띠 다음)에 둔다(예전에는 창 맨 아래 저장 줄 위)
   function installEditButton(){

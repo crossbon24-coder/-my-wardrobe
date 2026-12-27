@@ -7,6 +7,32 @@ function colorScore(a,b){if(!a||!b)return 1;if(a===b)return NEUTRAL.has(a)?3:2;i
   if(w==='cold')return c.season==='여름'?-8:c.season==='겨울'?3:c.season==='봄/가을'?1:1;
   return c.season==='사계절'?2:c.season==='봄/가을'?2:0;
 }
+// 날씨에 맞지 않아 추천에 쓰지 않는 옷(v7.3). 계절은 등록할 때 기본값이 '사계절'이라 계절만 보면 반팔·쇼츠·샌들이 추운 날에 나왔다.
+// 종류(garmentKind)와 이름(메모, 없으면 상품명)까지 본다. 저장된 옷 정보는 바꾸지 않는다
+const SHORT_RE=/반팔|반소매|숏\s?슬리브|하프\s?(?:슬리브|셔츠|티)|민소매|나시|슬리브리스|탱크\s?탑|short[\s-]?sleeve|half[\s-]?sleeve|sleeveless|tank\s?top/i,LONG_RE=/긴팔|긴소매|롱\s?슬리브|long[\s-]?sleeve/i;
+const SHORTS_RE=/반바지|쇼츠|버뮤다|숏\s?팬츠|하프\s?팬츠|\bshorts\b/i,SANDAL_RE=/샌들|슬리퍼|쪼리|플립\s?플롭|\bsandals?\b/i,SUMMER_RE=/여름|썸머|린넨|\b(?:summer|linen)\b/i,WARM_RE=/겨울|기모|플리스|후리스|뽀글|양털|누빔|패딩|방한|\b(?:fleece|puffer)\b/i;
+const inName=(c,re)=>garmentNames(c).some(n=>re.test(n));
+// 소매: 'short'·'long'·''(모름). 이름에 적힌 것이 먼저다. 적혀 있지 않으면 티셔츠·폴로는 계절이 봄/가을·겨울일 때만 긴팔로 본다. 계절을 고르지 않은(사계절) 셔츠는 모름
+function sleeveOf(c){
+  for(const n of garmentNames(c)){if(SHORT_RE.test(n))return 'short';if(LONG_RE.test(n))return 'long'}
+  const k=garmentKind(c);
+  if(['니트','맨투맨','후드'].includes(k)||c.season==='봄/가을'||c.season==='겨울')return 'long';
+  return k==='티셔츠'||k==='폴로'?'short':'';
+}
+const thinTop=c=>c.season==='여름'||sleeveOf(c)==='short',heavyOuter=c=>c.category==='아우터'&&(c.season==='겨울'||garmentKind(c)==='패딩');
+function offWeather(c,w){
+  if(w!=='cold'&&w!=='hot')return false;
+  if(weatherScore(c,w)<=-8)return true;
+  const k=garmentKind(c),plain=c.season==='사계절'||!c.season;
+  if(w==='cold')return (plain&&inName(c,SUMMER_RE))||(c.category==='상의'&&sleeveOf(c)==='short')||(c.category==='하의'&&(k==='쇼츠'||inName(c,SHORTS_RE)))||(c.category==='신발'&&(k==='샌들'||inName(c,SANDAL_RE)));
+  if(c.season==='여름')return false;
+  return heavyOuter(c)||(c.category!=='가방'&&inName(c,WARM_RE))||(c.category==='상의'&&k==='니트'&&sleeveOf(c)!=='short'&&!inName(c,SUMMER_RE));
+}
+// 저장해 둔 화면을 다시 보여 줘도 되는지(예전 버전이 남긴 추운 날 반팔 화면을 되살리지 않게)
+function comboFits(slots,w){
+  const at=k=>clothes.find(c=>c.id===slots[k]),top=at('top'),outer=at('outer');
+  return ['outer','top','bottom','shoes'].every(k=>{const c=at(k);return !c||!offWeather(c,w)})&&!(top&&outer&&heavyOuter(outer)&&thinTop(top));
+}
 // 같은 조합 안에서 격식이 다르면 1점 뺀다(데이트처럼 격식을 가리지 않는 목적에서 정장 바지+샌들 같은 조합이 앞에 오지 않게)
 const fitScore=(a,b)=>formalityLevel(a.formality)===formalityLevel(b.formality)?0:-1;
 // 세부종류 힌트: 데이트·출근이면 셔츠·니트·폴로·슬랙스·치노·블레이저·코트·로퍼·구두·토트·브리프케이스는 조금 올리고, 후드·맨투맨·쇼츠·카고·샌들은 조금 내린다(주말은 그대로)
@@ -27,15 +53,17 @@ const PIN_CAT={outer:'아우터',top:'상의',bottom:'하의',shoes:'신발',bag
 // 고정한 옷이 고른 날씨에 맞지 않으면(더운 날 겨울 패딩 등) 그 옷의 계절에 맞는 날씨로 고르고 note로 알린다
 function pinContext(item,t,w){
   const lv=formalityLevel(item.formality),tEff=lv===3?3:t===3?1:t;
-  let wEff=w,note='';
-  if(weatherScore(item,w)<=0){wEff=item.season==='겨울'?'cold':item.season==='여름'?'hot':'normal';note=`고정한 옷(${item.season})에 맞춰 날씨를 '${{cold:'추운 날',hot:'더운 날',normal:'보통 날씨'}[wEff]}'로 보고 골랐습니다.`}
+  // v7.3: 계절이 사계절이어도 반팔·쇼츠·샌들은 추운 날에서, 패딩은 보통·더운 날에서 옮긴다
+  let wEff=w,note='';const heavy=heavyOuter(item);
+  if(weatherScore(item,w)<=0||offWeather(item,w)||(heavy&&w!=='cold')){wEff=heavy||item.season==='겨울'?'cold':item.season==='여름'?'hot':'normal';if(offWeather(item,wEff))wEff='normal'}
+  if(wEff!==w){const label=weatherScore(item,w)<=0?item.season:item.category==='상의'&&sleeveOf(item)==='short'?'반팔':garmentKind(item);note=`고정한 옷(${label})에 맞춰 날씨를 '${{cold:'추운 날',hot:'더운 날',normal:'보통 날씨'}[wEff]}'로 보고 골랐습니다.`}
   return {t:tEff,w:wEff,note};
 }
 function recommendCombos(t,w,seen=new Set(),count=3,avoid={},opts={}){
   const pen=opts.pen||null;
   const act=clothes.filter(c=>!c.archived),by=cat=>act.filter(c=>c.category===cat);
   const pinItem=opts.pin&&PIN_CAT[opts.pin.slot]?act.find(c=>c.id===opts.pin.id&&c.category===PIN_CAT[opts.pin.slot]):null,pin=pinItem?opts.pin.slot:'';
-  const only=(slot,list)=>pin===slot?[pinItem]:list;
+  const only=(slot,list)=>pin===slot?[pinItem]:slot==='bag'?list:list.filter(c=>!offWeather(c,w)); // 날씨에 맞지 않는 옷은 모자라도 쓰지 않는다(weatherShortage가 알린다)
   const Tp=only('top',by('상의')),Bp=only('bottom',by('하의')),Sp=only('shoes',by('신발')),Op=only('outer',by('아우터')),Gp=only('bag',by('가방'));
   if(!Tp.length||!Bp.length)return [];
   // S: 감점 전 점수(격식·날씨·종류·착용일 + 날짜 흔들기). 지난날 본 감점(pen)은 따로 빼고 상한을 둔다:
@@ -70,17 +98,14 @@ function recommendCombos(t,w,seen=new Set(),count=3,avoid={},opts={}){
   const tp=opts.purpose??t,baseOuter=pin==='outer'||w==='cold'||(tp>=3&&w!=='hot'),lightO=w==='normal'&&pin!=='outer'?Op.filter(x=>weatherScore(x,w)>0):[],OpR=lightO.length?lightO:baseOuter?Op:[],needOuter=OpR.length>0,wantBag=pin==='bag'||tp>=3,out=[],usedT=new Set(),usedB=new Set(),usedI=new Set();
   const take=(p,kind)=>{
     const key=p.a.id+'|'+p.b.id;usedT.add(p.a.id);usedB.add(p.b.id);
-    const o=needOuter?bestFor(OpR,[p.a],avI,usedI,w==='cold'?x=>weatherScore(x,w):undefined):null,sh=Sp.length?bestFor(Sp,[p.b,p.a],avI,usedI):null,g=wantBag&&Gp.length?bestFor(Gp,[p.b],avI,usedI):null;
+    const o=needOuter?bestFor(OpR.filter(x=>x===pinItem||!(heavyOuter(x)&&thinTop(p.a))),[p.a],avI,usedI,w==='cold'?x=>weatherScore(x,w):undefined):null,sh=Sp.length?bestFor(Sp,[p.b,p.a],avI,usedI):null,g=wantBag&&Gp.length?bestFor(Gp,[p.b],avI,usedI):null;
     for(const x of [o,sh,g])if(x)usedI.add(x.item.id);
     out.push({key,score:p.score,kind:kind||'',slots:{outer:o?o.item.id:null,top:p.a.id,bottom:p.b.id,shoes:sh?sh.item.id:null,bag:g?g.item.id:null}});
   };
   // 고정한 상의·하의는 화면 안에서 겹쳐도 되고(모든 조합에 들어가야 하므로) 앞에서 보여 준 목록으로도 건너뛰지 않는다
   const pT=pin==='top',pB=pin==='bottom';
   const free=(p,strict)=>{const key=p.a.id+'|'+p.b.id;return !seen.has(key)&&(pT||!usedT.has(p.a.id))&&(pB||!usedB.has(p.b.id))&&!(strict&&((!pT&&avT.has(p.a.id))||(!pB&&avB.has(p.b.id))))};
-  // 정반대 계절 옷(더운 날 겨울 옷, 추운 날 여름 옷, 날씨 점수 -8)이 든 조합은 그런 옷만 있을 때 쓴다. 옷이 적으면 세 번째 조합을 채우려고
-  // 추운 날 반바지를 넣었다. 그 대신 조합이 세 개보다 적게 나올 수 있다(고정한 옷은 pinContext가 날씨를 맞추므로 여기 걸리지 않는다)
-  const harsh=x=>x!==pinItem&&weatherScore(x,w)<=-8,mild=pairs.some(p=>!harsh(p.a)&&!harsh(p.b));
-  const fill=n=>{for(const strict of [true,false]){for(const p of pairs){if(out.length>=n)return;if(free(p,strict)&&!(mild&&(harsh(p.a)||harsh(p.b))))take(p)}}};
+  const fill=n=>{for(const strict of [true,false]){for(const p of pairs){if(out.length>=n)return;if(free(p,strict))take(p)}}};
   const main=opts.novelty&&!pin&&count>=3?count-1:count;
   fill(main);
   // 새로운 시도: 감점 전 1등에서 NOVEL_BAND점 안의 조합 중, 최근에 덜 입고 덜 본 옷으로. 계절이 안 맞는 옷(날씨 점수 0 이하), 데이트·출근의 운동복 종류,
@@ -144,4 +169,21 @@ function recOpts(t,w){try{return {pen:recMemPenalty(t,w)}}catch(e){console.warn(
 function formalShortage(){
   const n=cat=>clothes.filter(c=>!c.archived&&c.category===cat&&formalityLevel(c.formality)===3).length,ft=n('상의'),fb=n('하의');
   return ft<3||fb<3?`출근용 포멀 옷이 상의 ${ft}벌·하의 ${fb}벌뿐이라 같은 옷이 자주 나옵니다. 출근에 입는 옷은 옷 수정 창에서 격식을 '포멀'로 바꿔 주세요.`:'';
+}
+// 날씨에 맞는 옷이 없거나 적으면 안내 문구(없으면 빈 글). shown은 화면에 나온 조합 수(v7.3)
+function weatherShortage(w,shown=3){
+  if(w!=='cold'&&w!=='hot')return '';
+  const day=w==='cold'?'추운 날':'더운 날',list=cat=>clothes.filter(c=>!c.archived&&c.category===cat),fit=cat=>list(cat).filter(c=>!offWeather(c,w));
+  const none=['상의','하의','신발',...(w==='cold'?['아우터']:[])].filter(cat=>list(cat).length&&!fit(cat).length),out=[];
+  if(none.length)out.push(`${day}에 맞는 ${none.join('·')}${none[none.length-1]==='신발'?'이':'가'} 없습니다. 맞지 않는 옷으로 채우지 않았습니다.`);
+  const few=['상의','하의'].filter(cat=>!none.includes(cat)&&fit(cat).length<3&&fit(cat).length<list(cat).length);
+  if(shown>0&&shown<3&&few.length)out.push(`${day}에 맞는 옷이 ${few.map(cat=>`${cat} ${fit(cat).length}벌`).join('·')}뿐이라 조합이 적습니다.`);
+  if(out.length&&w==='cold'&&(none.includes('상의')||few.includes('상의'))&&list('상의').some(c=>offWeather(c,w)&&c.season!=='여름'&&!inName(c,SHORT_RE)&&!inName(c,SUMMER_RE)))out.push("소매가 긴 티셔츠·폴로가 빠졌으면 옷 수정 창의 메모에 '긴팔'을 적어 주세요.");
+  return out.join(' ');
+}
+// 추운 날 화면에 소매 길이를 알 수 없는 상의가 나오면 이름을 알린다(계절을 '여름'으로 바꾸면 추운 날에 나오지 않는다)
+function sleeveNote(w,combos){
+  if(w!=='cold')return '';
+  const names=[...new Set(combos.map(c=>c.slots.top))].map(id=>clothes.find(c=>c.id===id)).filter(c=>c&&sleeveOf(c)==='').map(c=>c.memo||'이름 없는 상의');
+  return names.length?`${names.join(', ')}: 소매 길이를 알 수 없습니다. 반팔이면 옷 수정 창에서 계절을 '여름'으로 바꾸고, 긴팔이면 메모에 '긴팔'을 적어 주세요.`:'';
 }
