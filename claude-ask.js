@@ -82,16 +82,22 @@
     if(!cand.outer.length)L.push('아우터는 null로 둡니다.');
     if(o.pin)L.push(`모든 코디에 ${aliasOf.get(o.pin.id)}을(를) 넣어 주세요. 이 옷은 겹쳐 써도 됩니다.`);
     const rec=recent(aliasOf);if(rec.length)L.push(`최근에 보여 준 상의와 하의 조합이니 되도록 피해 주세요: ${rec.join(', ')}`);
+    // 코디 의견과 취향 메모(v7.5, feedback.js). 남긴 것이 없으면 요청이 v7.4와 같다
+    const fb=window.FB?FB.forAsk(o.t,o.W):null,no=fb?FB.banned(o.t,o.W).map(p=>{const top=cand.top.find(c=>p.startsWith(c.id+'|')),b=top&&cand.bottom.find(c=>p===top.id+'|'+c.id);return b&&aliasOf.get(top.id)+'+'+aliasOf.get(b.id)}).filter(Boolean).slice(0,FB.LIM.pairs):[];
+    if(no.length)L.push(`별로라고 한 상의와 하의 조합이니 고르지 마세요: ${no.join(', ')}`);
+    if(fb)L.push(fb.text);
     if(o.ask)L.push(`입을 사람의 부탁(옷을 고르는 데만 참고): ${JSON.stringify(o.ask)}`);
     content.push({type:'text',text:L.join('\n')});
-    return {map,photos,cand,body:{model:MODEL,max_tokens:cfg.maxTokens,stream:true,system:SYSTEM,messages:[{role:'user',content}],output_config:{effort:cfg.effort,format:{type:'json_schema',schema:SCHEMA}}}};
+    const schema=fb&&fb.schema?{...SCHEMA,properties:{...SCHEMA.properties,...fb.schema},required:[...SCHEMA.required,...Object.keys(fb.schema)]}:SCHEMA;
+    return {map,photos,cand,fb,body:{model:MODEL,max_tokens:cfg.maxTokens,stream:true,system:SYSTEM+(fb?fb.rule:''),messages:[{role:'user',content}],output_config:{effort:cfg.effort,format:{type:'json_schema',schema}}}};
   }
-  const guess=n=>cost({input_tokens:1500+n*150,output_tokens:cfg.estOut});
+  const guess=(n,fb)=>cost({input_tokens:1500+n*150+(fb?fb.text.length+fb.rule.length:0),output_tokens:cfg.estOut+(fb&&fb.schema?400:0)});
 
   // ---------- 받은 답 확인 ----------
+  const NOPE='별로라고 하신 조합';
   // 돌려주는 값: {combos, bad:[버린 까닭]}. 하나라도 어긋난 코디는 고쳐 쓰지 않고 통째로 버린다
   function check(looks,map,o,hasOuter,hasShoes){
-    const combos=[],bad=[],tops=new Set(),bottoms=new Set();
+    const combos=[],bad=[],tops=new Set(),bottoms=new Set(),ban=window.FB?FB.ban(o.t??o.T,o.W):null; // 별로라고 한 조합은 클로드가 골라도 뺀다
     for(const l of looks.slice(0,3)){
       const slots={};let why='';
       if(!l||typeof l!=='object'){bad.push('형식이 다름');continue}
@@ -103,6 +109,7 @@
       if(!why&&(!slots.top||!slots.bottom||(hasShoes&&!slots.shoes)))why='빠진 옷이 있음';
       if(!why&&o.pin&&slots[o.pin.slot]!==o.pin.id)why='고정한 옷이 빠짐';
       if(!why&&((o.W==='cold'&&hasOuter&&!slots.outer)||!comboFits(slots,o.W)))why='날씨에 맞지 않음';
+      if(!why&&ban&&ban(slots.top+'|'+slots.bottom))why=NOPE;
       if(!why&&((tops.has(slots.top)&&o.pin?.slot!=='top')||(bottoms.has(slots.bottom)&&o.pin?.slot!=='bottom')))why='겹치는 코디';
       if(why){bad.push(why);continue}
       tops.add(slots.top);bottoms.add(slots.bottom);
@@ -176,7 +183,7 @@
       if(stopReason!=='end_turn')throw new Fail('format');
       let out;try{out=JSON.parse(text)}catch{throw new Fail('format')}
       if(!out||!Array.isArray(out.looks))throw new Fail('format');
-      return out.looks;
+      return out;
     }catch(e){
       if(e instanceof Fail)throw e;
       if(ctl.signal.aborted)throw new Fail(why||'cancel');
@@ -198,12 +205,13 @@
     try{
       const req=await build(o);if(ctl.signal.aborted)throw new Fail('cancel');
       if(!req.cand.top.length||!req.cand.bottom.length)throw new Fail('noclothes');
-      est=guess(req.photos);if(used().usd+est>limit())throw new Fail('limit');
+      est=guess(req.photos,req.fb);if(used().usd+est>limit())throw new Fail('limit');
       charge(mon,1,est);sent=true;
-      const looks=await call(req.body,key,ctl,(u,f)=>{seen=u;final=!!f});
-      const r=check(looks,req.map,o,req.cand.outer.length>0,req.cand.shoes.length>0);
+      const out=await call(req.body,key,ctl,(u,f)=>{seen=u;final=!!f});
+      if(req.fb&&req.fb.schema)try{FB.absorb(out,req.fb.refs)}catch{console.warn('취향 메모를 정리하지 못했습니다')} // 메모가 잘못되어도 코디는 보여 준다
+      const r=check(out.looks,req.map,o,req.cand.outer.length>0,req.cand.shoes.length>0);
       if(!r.combos.length){if($('recommend').classList.contains('active')||!$('result').children.length)recommend();say(`클로드가 고른 코디를 쓸 수 없어 앱의 추천을 보여 드립니다(${[...new Set(r.bad)].join(', ')||'답이 비어 있음'}).`,true);return}
-      const last={v:1,at:Date.now(),day:recDay(),t,w,T:o.T,W:o.W,pin:o.pin,ask:o.ask,note:pc.note,dropped:r.bad.length,shown:false,looks:r.combos.map(c=>({slots:c.slots,reason:c.reason}))};
+      const last={v:1,at:Date.now(),day:recDay(),t,w,T:o.T,W:o.W,pin:o.pin,ask:o.ask,note:pc.note,dropped:r.bad.filter(x=>x!==NOPE).length,nope:r.bad.filter(x=>x===NOPE).length,shown:false,looks:r.combos.map(c=>({slots:c.slots,reason:c.reason}))};
       put(K.last,JSON.stringify(last));remember(t,w,r.combos);
       const here=$('recommend').classList.contains('active')&&+$('occasion').value===t&&$('weather').value===w&&(recPin?.id??null)===(o.pin?.id??null);
       if(here)show(last);else{renderLast();toast('클로드의 답이 왔습니다','보기',()=>openLast())}
@@ -236,18 +244,18 @@
   function readLast(){
     const l=json(K.last);if(!l||l.v!==1||!Array.isArray(l.looks)||!PURPOSE[l.t]||!WEATHER[l.w]||!WEATHER[l.W])return null;
     const ok=s=>s&&typeof s==='object'&&s.top&&s.bottom&&SLOTS.every(k=>{const id=s[k];if(id===null||id===undefined)return true;const c=byId(id);return !!c&&!c.archived&&c.category===PIN_CAT[k]})&&comboFits(s,l.W);
-    const looks=l.looks.filter(x=>x&&ok(x.slots));return looks.length?{...l,looks}:null;
+    const looks=l.looks.filter(x=>x&&ok(x.slots)&&!(window.FB&&FB.stale(l.t,l.W,x.slots)));return looks.length?{...l,looks}:null;
   }
   function show(l){
     say('');const d=new Date(l.at),gone=(l.dropped||0),head=`클로드가 옷 사진을 보고 고른 코디 ${l.looks.length}개입니다. ${d.getMonth()+1}월 ${d.getDate()}일 · ${PURPOSE[l.t]} · ${WEATHER[l.w]}${l.ask?` · 부탁: ${l.ask}`:''}`;
-    renderRecommendations(l.T,l.W,l.looks.map(x=>({key:x.slots.top+'|'+x.slots.bottom,score:0,kind:'',slots:x.slots,reason:typeof x.reason==='string'?x.reason:''})),[l.note,gone?`옷장이나 날씨와 맞지 않는 코디 ${gone}개는 뺐습니다.`:''].filter(Boolean).join(' '),{head});
+    renderRecommendations(l.T,l.W,l.looks.map(x=>({key:x.slots.top+'|'+x.slots.bottom,score:0,kind:'',slots:x.slots,reason:typeof x.reason==='string'?x.reason:''})),[l.note,gone?`옷장이나 날씨와 맞지 않는 코디 ${gone}개는 뺐습니다.`:'',l.nope?`별로라고 하신 조합 ${+l.nope}개는 뺐습니다.`:''].filter(Boolean).join(' '),{head});
     const raw=json(K.last);if(raw&&raw.at===l.at&&!raw.shown){raw.shown=true;put(K.last,JSON.stringify(raw))}renderLast();
   }
   function hide(){const l=json(K.last);if(l&&l.shown){l.shown=false;put(K.last,JSON.stringify(l))}renderLast()}
   // 추천 탭을 다시 열었을 때: 오늘 같은 목적·날씨로 보던 답이면 그대로 보여 준다(요금 없음)
   function restore(){renderLast();const l=readLast();if(!l||!l.shown||l.day!==recDay()||String(l.t)!==$('occasion').value||l.w!==$('weather').value||(l.pin?.id??null)!==(recPin?.id??null))return false;show(l);return true}
   function openLast(){
-    const l=readLast();if(!l){renderLast();return say('그때 고른 옷이 옷장에 없어 다시 보여 줄 수 없습니다.',true)}
+    const l=readLast();if(!l){renderLast();return say('그때 고른 옷이 없어졌거나 별로라고 하신 조합이라 다시 보여 줄 수 없습니다.',true)}
     if(!$('recommend').classList.contains('active'))showPage('recommend');
     $('occasion').value=String(l.t);$('weather').value=l.w;saveRecPrefs();syncRecChips();recPin=l.pin&&byId(l.pin.id)&&!byId(l.pin.id).archived?{...l.pin}:null;show(l);
   }
@@ -287,9 +295,10 @@
     }
     const bk=$('backupBox')?.closest('.card');if(bk&&!$('claCard')){
       const c=document.createElement('div');c.className='card';c.id='claCard';
-      c.innerHTML=`<h2>클로드 연결</h2><p class="small">추천 탭에서 「클로드에게 물어보기」를 누르면 후보 옷의 사진과 정보, 고른 목적·날씨, 부탁이 Anthropic으로 가고 그곳에 30일 보관됩니다. 누를 때마다 요금이 들고, 한 번에 약 $0.03~0.05입니다.</p><p id="claState"></p><div id="claKeyRow"><label for="claKey">API 키</label><input id="claKey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-…"><button type="button" id="claSave">키 저장</button></div><div id="claHasRow" class="row"><button type="button" id="claTest" class="secondary">연결 확인</button><button type="button" id="claDel" class="secondary">키 지우기</button></div><p id="claNote" class="small" role="status"></p><div class="claline"><span>쓴 횟수와 어림 요금</span><b id="claUse"></b></div><div class="claline"><label for="claLimit">한 달 한도(달러)</label><input id="claLimit" type="number" inputmode="decimal" min="0" max="1000" step="0.5"></div><p class="small">한도에 닿으면 보내지 않습니다. 키는 이 기기에만 있고 백업 파일에 들어가지 않습니다. 정확한 요금은 Claude Console에 나옵니다.</p>`;
+      c.innerHTML=`<h2>클로드 연결</h2><p class="small">추천 탭에서 「클로드에게 물어보기」를 누르면 후보 옷의 사진과 정보, 고른 목적·날씨, 부탁, 그동안 남긴 코디 의견과 취향 메모가 Anthropic으로 가고 그곳에 30일 보관됩니다. 누를 때마다 요금이 들고, 한 번에 약 $0.03~0.07입니다.</p><p id="claState"></p><div id="claKeyRow"><label for="claKey">API 키</label><input id="claKey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-…"><button type="button" id="claSave">키 저장</button></div><div id="claHasRow" class="row"><button type="button" id="claTest" class="secondary">연결 확인</button><button type="button" id="claDel" class="secondary">키 지우기</button></div><p id="claNote" class="small" role="status"></p><div class="claline"><span>쓴 횟수와 어림 요금</span><b id="claUse"></b></div><div class="claline"><label for="claLimit">한 달 한도(달러)</label><input id="claLimit" type="number" inputmode="decimal" min="0" max="1000" step="0.5"></div><p class="small">한도에 닿으면 보내지 않습니다. 키는 이 기기에만 있고 백업 파일에 들어가지 않습니다. 정확한 요금은 Claude Console에 나옵니다.</p>`;
       bk.before(c);$('claSave').onclick=saveKey;$('claTest').onclick=test;$('claDel').onclick=removeKey;$('claLimit').onchange=setLimit;
     }
+    if(window.FB)try{FB.install()}catch{console.warn('내 취향 칸을 준비하지 못했습니다')}
     renderCard();renderLast();
   }
   window.CLA={ask,restore,hide,active:()=>!!json(K.last)?.shown,openLast,renderCard,cfg,_t:{build,check,candidates,cost,used,limit}};

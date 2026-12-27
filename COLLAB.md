@@ -95,6 +95,7 @@
 | 2026-12-27 | Claude | v7.2 옷장 화면 다시 디자인(사용자가 시안 둘 중 고름): 검색칸을 제목 옆으로, 큰 글자 분류 줄 고정, 정렬·4열·고르기를 사진 바로 위로, 사진 정사각형, 고르기 막대를 아래로. index.html 테마의 옷장 구간과 outfits.js만. 데이터 형식 변경 없음. 7.1은 보류 브랜치가 쓰고 있어 건너뜀. 검사 features 126·outfits 20·regression 37 통과, iPhone 미확인 |
 | 2026-12-27 | Claude | v7.3 추운 날 반팔 추천 고침(사용자 지적): 소매·종류를 이름까지 보고 날씨에 맞지 않는 옷은 후보에서 뺌, 겨울 아우터와 반팔은 짝짓지 않음, 맞는 옷이 없으면 채우지 않고 알림. 옷장 큰 분류 아래에 중분류 줄. 소매를 모르는 상의는 추운 날에서 빼고 추천 화면에서 긴팔·반팔을 물음(선택 필드 sleeve 추가, DB 버전 그대로). recommend.js·index.html·outfits.js. 검사 features 133·outfits 20·regression 37 통과, iPhone 미확인 |
 | 2026-12-28 | Claude | v7.4 클로드에게 물어보기(사용자 결정, 무료 원칙의 예외): 새 파일 claude-ask.js가 추천 탭 버튼·부탁 칸과 더보기 연결 칸을 만들고 Claude API를 직접 부름. 받은 답은 앱이 다시 확인. 키·쓴 금액·마지막 답은 기기에만 두고 백업에 넣지 않음. index.html은 renderRecommendations·restoreRecommendation 연결부와 모양만. 데이터 형식 변경 없음. 검사 features 139·outfits 20·regression 37 통과, iPhone 미확인, 배포는 승인 뒤 |
+| 2026-12-28 | Claude | v7.5 코디 의견과 취향 메모(사용자 요청): 새 파일 feedback.js가 추천 카드의 좋아요·별로·까닭과 더보기 '내 취향' 칸을 만듦. 별로 한 상의·하의 조합은 앱 추천(recommend.js)과 클로드 답(claude-ask.js)에서 뺌. 백업에 feedback 칸 추가(예전 백업 그대로 읽음), DB 버전 그대로. 새로 읽을 때 클로드 답이 앱 추천으로 바뀌던 것 고침 |
 
 ## 6. 현재 작업 중
 

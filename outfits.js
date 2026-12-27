@@ -355,6 +355,7 @@
         };
       });
       if(res.wore&&typeof clearTomb==='function')clearTomb('w',`${res.id}|${date}`);
+      if(res.wore&&window.FB)res.fb=FB.wore(slots); // 약한 좋아요(v7.5)
       if(res.wore)await refresh();else await refreshOutfits();
       if(typeof restoreRecommendation==='function'&&$('recommend')&&$('recommend').classList.contains('active'))restoreRecommendation();
       const where=res.archived?' (보관함)':'';
@@ -375,6 +376,7 @@
         for(const p of r.prev){const g=cs.get(p.id);g.onsuccess=()=>{const c=g.result;if(c&&c.wearCount===p.wc&&c.lastWorn===p.lw)cs.put({...c,wearCount:p.wearCount,lastWorn:p.lastWorn===undefined?null:p.lastWorn})}}
       });
       if(typeof addTomb==='function'){if(r.removed)addTomb('o',r.id);else if(r.unworn)addTomb('w',`${r.id}|${date}`)}
+      if(r.fb&&(r.removed||r.unworn))FB.unwore(r.fb);
       if(r.wore)await refresh();else await refreshOutfits();
       if(typeof restoreRecommendation==='function'&&$('recommend')&&$('recommend').classList.contains('active'))restoreRecommendation();
       say(r.created&&!r.removed?'그 사이 코디가 바뀌어 코디는 남겨 두었습니다'+(r.unworn?'(오늘 기록만 뺐습니다)':''):'되돌렸습니다');

@@ -65,7 +65,7 @@ function pinContext(item,t,w){
   return {t:tEff,w:wEff,note};
 }
 function recommendCombos(t,w,seen=new Set(),count=3,avoid={},opts={}){
-  const pen=opts.pen||null;
+  const pen=opts.pen||null,ban=window.FB?FB.ban(opts.purpose??t,w):null; // ban: 이 상황에서 「별로」 한 상의·하의 조합(v7.5, feedback.js)
   const act=clothes.filter(c=>!c.archived),by=cat=>act.filter(c=>c.category===cat);
   const pinItem=opts.pin&&PIN_CAT[opts.pin.slot]?act.find(c=>c.id===opts.pin.id&&c.category===PIN_CAT[opts.pin.slot]):null,pin=pinItem?opts.pin.slot:'';
   const only=(slot,list)=>pin===slot?[pinItem]:slot==='bag'?list:list.filter(c=>!offWeather(c,w)); // 날씨에 맞지 않는 옷은 모자라도 쓰지 않는다(weatherShortage가 알린다)
@@ -95,7 +95,7 @@ function recommendCombos(t,w,seen=new Set(),count=3,avoid={},opts={}){
   const shoeFor=new Map(Bp.map(b=>[b,bestFor(Sp,[b],null,null,null,true)])),pairs=[];
   // 고정한 옷과 상의·하의를 맞춘다: 격식이 다르면 ACC_FIT(3)점씩 깎고 색 궁합을 더한다(조합 격식 PAIR_FIT만으로는 포멀 셔츠 고정 + 더운 주말에 슬랙스와 반바지가 동점이었다)
   const pinRef=pinItem?x=>x===pinItem?0:fitScore(x,pinItem)*ACC_FIT+colorScore(x.color,pinItem.color)/2:()=>0;
-  Tp.forEach((a,ia)=>Bp.forEach((b,ib)=>{const sh=shoeFor.get(b),raw=S(a)+S(b)+colorScore(a.color,b.color)+fitScore(a,b)*PAIR_FIT+(sh?sh.score:0)+pinRef(a)+pinRef(b),cut=pen?Math.min(PEN_CAP,pen.pair(a.id+'|'+b.id)+PI(a)+PI(b)):0;
+  Tp.forEach((a,ia)=>Bp.forEach((b,ib)=>{if(ban&&ban(a.id+'|'+b.id))return;const sh=shoeFor.get(b),raw=S(a)+S(b)+colorScore(a.color,b.color)+fitScore(a,b)*PAIR_FIT+(sh?sh.score:0)+pinRef(a)+pinRef(b),cut=pen?Math.min(PEN_CAP,pen.pair(a.id+'|'+b.id)+PI(a)+PI(b)):0;
     pairs.push({a,b,ia,ib,sh:sh&&sh.item,raw,score:raw-cut,worn:(a.lastWorn||0)+(b.lastWorn||0)})}));
   pairs.sort((x,y)=>y.score-x.score||x.worn-y.worn||x.ia-y.ia||x.ib-y.ib);
   // 아우터: 추운 날·출근(더운 날 제외)·고정이면 넣고, 보통 날씨에는 날씨에 맞는(봄/가을·사계절) 아우터가 있으면 목적과 상관없이 넣는다
