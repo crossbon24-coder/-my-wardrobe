@@ -1,6 +1,6 @@
 # 내 옷장 — v5.0
 
-개인이 iPhone Safari와 홈 화면 웹앱에서 사용하는 무료 옷장입니다. GitHub Pages의 정적 `index.html`로 실행하며 서버·유료 API·회원 계정이 없습니다.
+개인이 iPhone Safari와 홈 화면 웹앱에서 사용하는 무료 옷장입니다. GitHub Pages의 정적 `index.html`로 실행하며 서버와 회원 계정이 없습니다. 추천 탭의 '클로드에게 물어보기'(v7.4, 선택)만 본인의 Claude API 키로 요금을 내고 쓰며, 키를 넣지 않으면 나머지는 모두 무료로 동작합니다.
 
 개발 전 [PROJECT.md](PROJECT.md)를 먼저 읽으세요. 기존 IndexedDB `wardrobeDB`(version 1)의 `clothes`, `outfits`와 JSON 백업 호환성을 유지합니다.
 

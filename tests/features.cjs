@@ -27,7 +27,7 @@ async function fresh(opts = {}) {
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   // 외부 https(모델 CDN 등)는 일부러 막고, 오프라인 검사는 일부러 실패할 요청을 보내므로 그 '불러오기 실패' 콘솔 메시지만 예상된 것으로 거른다
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource: net::(ERR_FAILED|ERR_INTERNET_DISCONNECTED)/.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource: net::(ERR_FAILED|ERR_INTERNET_DISCONNECTED)/.test(m.text()) && !(opts.apiErrors && /^Failed to load resource: the server responded with a status of [45]/.test(m.text()))) errors.push('console: ' + m.text()); });
   await page.route('https://**/*', route => route.abort());
   for (const b of opts.block || []) await page.route(u => u.pathname === b, route => route.abort());
   if (opts.standalone) await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { configurable: true, value: true }));
@@ -2288,6 +2288,131 @@ async function check(name, fn, opts) {
       assert.deepEqual([m.order, m.wide, m.small, m.seen, m.away], [true, false, true, true, true], width + JSON.stringify(m)); assert.ok(m.h <= 46 && m.stuck[0] === 0 && m.stuck[1] <= 50, JSON.stringify(m));
     }
   });
+
+  // v7.4 클로드에게 물어보기. 답은 모두 가짜다: fresh()가 외부 https를 막고, 여기서는 api.anthropic.com 자리에 지어낸 답만 돌려준다(진짜 API를 부르지 않음)
+  const FAKE_KEY = 'sk-ant-' + 'test-'.repeat(8) + 'wxyz', CORS = { 'access-control-allow-origin': '*' };
+  const sse = (looks, o = {}) => {
+    const text = o.text ?? JSON.stringify({ looks }), ev = [{ type: 'message_start', message: { usage: { input_tokens: 5000, output_tokens: 1 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_stop', index: 0 }, { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }];
+    for (let i = 0; i < text.length; i += 40) ev.push({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: text.slice(i, i + 40) } });
+    ev.push(...(o.tail || [{ type: 'content_block_stop', index: 1 }, { type: 'message_delta', delta: { stop_reason: o.stop || 'end_turn' }, usage: { output_tokens: 500 } }, { type: 'message_stop' }]));
+    return { status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: ev.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('') };
+  };
+  const apiError = (status, type, message = 'x', details) => ({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'error', error: { type, message, ...(details ? { details } : {}) } }) });
+  // reply(body, n): 돌려줄 답. 요청은 calls에 쌓인다
+  const claude = async (page, reply, { key = true, w = 'cold' } = {}) => {
+    const calls = [];
+    await page.route('https://api.anthropic.com/**', async route => {
+      const q = route.request(), body = q.postData() ? JSON.parse(q.postData()) : null; calls.push({ method: q.method(), url: q.url(), headers: q.headers(), raw: q.postData() || '', body });
+      const r = await reply(body, calls.length); if (r === 'hang') return; if (r === 'abort') return route.abort('failed'); await route.fulfill(r).catch(() => {});
+    });
+    await page.evaluate(async ({ key, w }) => {
+      const mk = [['n1', '상의', '니트', '회색 니트'], ['n2', '상의', '니트', '네이비 니트'], ['n3', '상의', '맨투맨', '검정 맨투맨'], ['q1', '상의', '셔츠', '모르는 셔츠'], ['h1', '상의', '티셔츠', '흰 반팔 티'], ['b1', '하의', '데님', '청바지'], ['b2', '하의', '치노', '베이지 치노'], ['b3', '하의', '슬랙스', '회색 슬랙스'], ['x1', '하의', '쇼츠', '반바지'], ['s1', '신발', '스니커즈', '흰 운동화'], ['s2', '신발', '구두', '갈색 구두'], ['o1', '아우터', '코트', '베이지 코트'], ['o2', '아우터', '패딩', '검정 패딩'], ['g1', '가방', '토트', '토트백'], ['z1', '상의', '니트', '보관한 니트']];
+      await seed(mk.map(([id, category, type, memo]) => ({ id, category, type, memo })));
+      await transaction(['clothes'], 'readwrite', tx => { const s = tx.objectStore('clothes'), q = s.get('z1'); q.onsuccess = () => s.put({ ...q.result, archived: true }); }); await refresh();
+      if (key) localStorage.setItem('wardrobe.claude.key', key); CLA.renderCard(); $('weather').value = w; $('occasion').value = '1'; goto('코디 추천');
+      window.askDone = async () => { $('claGo').click(); for (let i = 0; i < 400 && (i < 2 || !$('claWait').hidden); i++) await sleep(20); return { msg: $('claMsg').textContent, text: $('result').innerText, slots: recommendations.map(r => r.slots), why: document.querySelectorAll('#result .recwhy').length, cards: document.querySelectorAll('#result .reccard').length, used: CLA._t.used() }; };
+    }, { key: key ? FAKE_KEY : '', w });
+    return calls;
+  };
+  // 보낸 글에서 이름으로 번호를 찾는다
+  const alias = (body, name) => body.messages[0].content.map(x => x.text || '').find(x => x.split(' · ')[0].endsWith(' ' + name)).split(' ')[0];
+  const look = (body, o, t, b, s, g, reason = '색이 잘 어울립니다.') => { const a = n => n && alias(body, n); return { outer: a(o), top: a(t), bottom: a(b), shoes: a(s), bag: a(g), reason }; };
+  const three = b => [look(b, '베이지 코트', '회색 니트', '청바지', '흰 운동화', null), look(b, '검정 패딩', '네이비 니트', '베이지 치노', '흰 운동화', '토트백'), look(b, '베이지 코트', '검정 맨투맨', '회색 슬랙스', '갈색 구두', null)];
+
+  await check('v7.4 클로드에게 물어보기: nothing is sent before the tap; a double tap sends once; the request holds only candidate photos and facts, purpose, weather, wish and recent pairs; the answer shows three cards with reasons and survives reopening for free', async page => {
+    const calls = await claude(page, b => sse(three(b)));
+    await page.evaluate(() => { recommend(); recommend(true); goto('옷장'); goto('코디 추천'); }); await page.waitForTimeout(150); assert.equal(calls.length, 0, 'no request before the tap');
+    const r = await page.evaluate(async () => { $('claAsk').value = '많이 "걸어요"'; $('claGo').click(); const dis = $('claGo').disabled, wait = !$('claWait').hidden; $('claGo').click(); CLA.ask(); const d = await (async () => { for (let i = 0; i < 400 && !$('claWait').hidden; i++) await sleep(20); return { slots: recommendations.map(x => x.slots), text: $('result').innerText, why: document.querySelectorAll('.recwhy').length, btn: [...document.querySelectorAll('.reccard')].every(c => c.querySelector('.recwear') && c.querySelector('.recsave') && c.querySelector('.recuse')), used: CLA._t.used() }; })(); return { dis, wait, ...d }; });
+    assert.deepEqual([calls.length, r.dis, r.wait, r.why, r.btn], [1, true, true, 3, true]); assert.deepEqual(r.slots[0], { outer: 'o1', top: 'n1', bottom: 'b1', shoes: 's1', bag: null }); assert.match(r.text, /색이 잘 어울립니다/); assert.deepEqual([r.used.n, +r.used.usd.toFixed(4)], [1, .03]);
+    const c = calls[0], b = c.body, texts = b.messages[0].content.filter(x => x.type === 'text').map(x => x.text), imgs = b.messages[0].content.filter(x => x.type === 'image');
+    assert.deepEqual([c.method, c.url, b.model, b.stream, c.headers['anthropic-version'], c.headers['anthropic-dangerous-direct-browser-access'], c.headers['x-api-key'] === FAKE_KEY], ['POST', 'https://api.anthropic.com/v1/messages', 'claude-opus-5-6', true, '2026-10-21', 'true', true]);
+    assert.deepEqual(Object.keys(b).sort(), ['max_tokens', 'messages', 'model', 'output_config', 'stream', 'system']); assert.equal(imgs.length, 11); assert.ok(imgs.every(i => i.source.media_type === 'image/jpeg' && i.source.data.startsWith('/9j/')));
+    for (const no of ['모르는 셔츠', '흰 반팔 티', '반바지', '보관한 니트', FAKE_KEY, 'iPhone', 'Mozilla', '"id"']) assert.ok(!c.raw.includes(no), 'must not send ' + no);
+    assert.match(texts.at(-1), /목적: 주말·편한 외출\n날씨: 추운 날/); assert.match(texts.at(-1), /많이 \\"걸어요\\"/); assert.match(texts.at(-1), /피해 주세요: T\d+\+B\d+/);
+    const again = await page.evaluate(async () => { const a = $('result').innerText; goto('옷장'); goto('코디 추천'); const b = $('result').innerText; $('result').querySelector('.recsave').click(); await sleep(150); const kept = document.querySelectorAll('.recwhy').length, saved = (await outfitsDB()).map(o => o.slots.top); $('result').querySelector('.recwear').click(); await sleep(300); const wore = (await clothesDB()).find(c => c.id === 'n1').wearCount, still = document.querySelectorAll('.recwhy').length; recommend(true); const app = [document.querySelectorAll('.recwhy').length, $('claLast').hidden]; $('claLast').click(); return { same: a === b, kept, saved, wore, still, app, back: document.querySelectorAll('.recwhy').length }; });
+    assert.deepEqual(again, { same: true, kept: 3, saved: ['n1'], wore: 1, still: 3, app: [0, false], back: 3 });
+    await page.reload(); await page.waitForFunction(() => /옷 \d+벌/.test($('summary').textContent)); await page.evaluate(() => showPage('closet')); await page.evaluate(() => showPage('recommend'));
+    assert.equal(await page.locator('.recwhy').count(), 3, 'after a reload'); assert.equal(calls.length, 1, 'reopening is free');
+  });
+
+  await check('v7.4 받은 답 확인: unknown ids, wrong slots, a missing outer on a cold day and repeated tops are dropped, the rest stays with a note; when nothing is left the app recommendation is shown with the reason; names and reasons never become HTML', async page => {
+    let mode = 'mixed';
+    const calls = await claude(page, b => {
+      const g = three(b); if (mode === 'mixed') return sse([g[0], { ...g[1], top: g[0].top }, { ...g[2], outer: null }]);
+      if (mode === 'none') return sse([{ ...g[0], top: 'T99' }, { ...g[1], bottom: g[1].shoes }, { ...g[2], shoes: null }]);
+      return sse([{ ...g[0], reason: `<img src=x onerror="window.hacked=1"> ${g[0].top}과 어울립니다` }]);
+    });
+    const a = await page.evaluate(() => askDone()); assert.deepEqual([a.slots.length, a.slots[0].top, a.why], [1, 'n1', 1]); assert.match(a.text, /맞지 않는 코디 2개는 뺐습니다/);
+    mode = 'none'; const b = await page.evaluate(() => askDone()); assert.equal(b.why, 0); assert.ok(b.cards > 0); assert.match(b.msg, /앱의 추천을 보여 드립니다\(목록에 없는 옷, 칸이 맞지 않음, 빠진 옷이 있음\)/); assert.equal(b.used.n, 2);
+    mode = 'html'; const h = await page.evaluate(async () => { $('claAsk').value = '<b id="inj">굵게</b>'; const r = await askDone(); await sleep(50); return { ...r, hacked: window.hacked || 0, inj: !!$('inj'), img: document.querySelectorAll('.recwhy img').length }; });
+    assert.deepEqual([h.hacked, h.inj, h.img, h.why], [0, false, 0, 1]); assert.match(h.text, /<img src=x/); assert.match(h.text, /회색 니트과 어울립니다/); assert.equal(calls.length, 3);
+    // 앱이 직접 확인하는 규칙: 보관한 옷, 추운 날 반팔·반바지, 겨울 아우터 안의 반팔, 고정한 옷
+    const c = await page.evaluate(() => { const m = new Map([['T1', { slot: 'top', id: 'n1' }], ['T2', { slot: 'top', id: 'h1' }], ['T3', { slot: 'top', id: 'z1' }], ['T4', { slot: 'top', id: 'q1' }], ['B1', { slot: 'bottom', id: 'b1' }], ['B2', { slot: 'bottom', id: 'x1' }], ['O1', { slot: 'outer', id: 'o2' }], ['S1', { slot: 'shoes', id: 's1' }]]), one = (top, bottom, W, pin) => CLA._t.check([{ outer: 'O1', top, bottom, shoes: 'S1', bag: null, reason: '' }], m, { W, pin }, true, true).bad[0] || 'ok'; return [one('T1', 'B1', 'cold'), one('T3', 'B1', 'cold'), one('T2', 'B1', 'cold'), one('T4', 'B1', 'cold'), one('T1', 'B2', 'cold'), one('T2', 'B1', 'normal'), one('T1', 'B1', 'cold', { slot: 'top', id: 'n2' })]; });
+    assert.deepEqual(c, ['ok', '보관한 옷', '날씨에 맞지 않음', '날씨에 맞지 않음', '날씨에 맞지 않음', '날씨에 맞지 않음', '고정한 옷이 빠짐']);
+  });
+
+  await check('v7.4 오류 안내: every failure gets its own plain message, keeps the app recommendation, is never retried, and refused requests cost nothing', async page => {
+    let next; const calls = await claude(page, b => typeof next === 'function' ? next(b) : next);
+    const cases = [
+      [apiError(401, 'authentication_error'), /키가 맞지 않습니다/, 0], [apiError(401, 'authentication_error', 'CORS requests are not allowed for this Organization because of its settings'), /브라우저에서 바로/, 0], [apiError(402, 'billing_error'), /잔액이 없거나/, 0], [apiError(400, 'invalid_request_error', 'Your credit balance is too low'), /잔액이 없거나/, 0], [apiError(400, 'invalid_request_error'), /요청을 받지 않았습니다/, 0],
+      [apiError(403, 'permission_error'), /키의 권한/, 0], [apiError(404, 'not_found_error'), /키의 권한/, 0], [apiError(413, 'request_too_large'), /사진이 너무 커서/, 0], [apiError(429, 'rate_limit_error'), /1~2분 뒤/, 0], [apiError(429, 'rate_limit_error', 'x', { error_code: 'enforced_spend_limit_reached' }), /사용 한도에 닿았습니다/, 0], [apiError(529, 'overloaded_error'), /붐비거나/, 0], ['abort', /연결이 끊겼습니다/, 0],
+      [b => sse(three(b), { stop: 'max_tokens' }), /도중에 잘려서/, 1], [b => sse(three(b), { stop: 'refusal' }), /답하지 않았습니다/, 1], [b => sse(three(b), { stop: 'schema_enforcement_failed' }), /정해진 모양과 달라/, 1], [() => sse([], { text: '{"looks": [' }), /정해진 모양과 달라/, 1], [() => sse([], { text: '{"other": 1}' }), /정해진 모양과 달라/, 1], [b => sse(three(b), { tail: [] }), /연결이 끊겼습니다/, 1], [b => sse(three(b), { tail: [{ type: 'error', error: { type: 'overloaded_error', message: 'x' } }] }), /붐비거나/, 1], [() => sse([]), /앱의 추천을 보여 드립니다/, 1],
+    ];
+    let n = 0;
+    for (const [i, [reply, re, billed]] of cases.entries()) {
+      next = reply; const r = await page.evaluate(() => askDone()); n += billed;
+      assert.match(r.msg, re, 'case ' + i); assert.ok(r.cards > 0 && r.why === 0, 'app recommendation stays, case ' + i); assert.equal(r.used.n, n, 'billed count, case ' + i); assert.equal(calls.length, i + 1, 'one request only, case ' + i); assert.ok(!r.msg.includes('sk-ant'));
+    }
+    const off = await page.evaluate(async () => { Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }); const r = await askDone(); delete navigator.onLine; return r.msg; }); assert.match(off, /인터넷에 연결되어 있지 않습니다/);
+    next = 'hang'; const t = await page.evaluate(async () => { CLA.cfg.idle = 150; const r = await askDone(); CLA.cfg.idle = 60000; return r; }); assert.match(t.msg, /너무 늦어 멈췄습니다/); assert.equal(t.used.n, n + 1);
+    const c = await page.evaluate(async () => { $('claGo').click(); await sleep(400); const b = CLA._t.used(); $('claStop').click(); await sleep(60); return { msg: $('claMsg').textContent, free: !$('claGo').disabled && $('claWait').hidden, kept: CLA._t.used().usd === b.usd, cards: document.querySelectorAll('.reccard').length }; });
+    assert.match(c.msg, /취소했습니다.*어림 금액에 넣었습니다/); assert.deepEqual([c.free, c.kept, c.cards > 0], [true, true, true]); assert.equal(calls.length, cases.length + 2);
+  }, { apiErrors: true });
+
+  await check('v7.4 클로드 연결: the key is masked, checked for free and removed; it never reaches a backup, the address, diagnostics or the console; the monthly limit stops sending', async (page, context) => {
+    const logs = []; page.on('console', m => logs.push(m.text()));
+    const calls = await claude(page, (b, n) => b ? sse(three(b)) : n === 1 ? apiError(401, 'authentication_error') : { status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"id":"claude-opus-5-6"}' }, { key: false });
+    const none = await page.evaluate(async () => { const r = await askDone(); document.querySelector('#claMsg button').click(); return { msg: r.msg, more: $('more').classList.contains('active'), has: $('claHasRow').hidden, type: $('claKey').type, info: $('claCard').innerText }; });
+    assert.match(none.msg, /키가 없습니다/); assert.deepEqual([none.more, none.has, none.type, calls.length], [true, true, 'password', 0]); assert.match(none.info, /Anthropic으로 가고 그곳에 30일 보관/);
+    const bad = await page.evaluate(() => { const out = []; for (const v of ['', '아무 글', 'sk-ant-admin01-' + 'a'.repeat(40)]) { $('claKey').value = v; $('claSave').click(); out.push($('claNote').textContent); } return { out, saved: localStorage.getItem('wardrobe.claude.key') }; }); assert.equal(bad.saved, null); assert.match(bad.out[2], /키 모양이 아닙니다/);
+    await page.locator('#claKey').fill(' ' + FAKE_KEY + ' '); await page.locator('#claSave').click();
+    const test = async () => { await page.locator('#claTest').click(); await page.waitForFunction(() => !/확인하고/.test($('claNote').textContent)); return page.locator('#claNote').textContent(); };
+    assert.match(await test(), /키가 맞지 않습니다/); assert.match(await test(), /연결되었습니다/); assert.deepEqual(calls.map(c => c.method + new URL(c.url).pathname), ['GET/v1/models/claude-opus-5-6', 'GET/v1/models/claude-opus-5-6']);
+    const s = await page.evaluate(async () => {
+      goto('코디 추천'); await askDone(); goto('더보기'); $('diagBox').open = true; renderDiag(); const parts = [], old = window.backupBlob; window.backupBlob = d => { parts.push(JSON.stringify(d)); return old(d); }; HTMLAnchorElement.prototype.click = function () {}; await exportBackup();
+      return { html: document.documentElement.outerHTML, value: $('claKey').value, url: location.href, backup: parts.join(''), state: $('claState').textContent, use: $('claUse').textContent, db: JSON.stringify([await clothesDB(), await outfitsDB()]), where: Object.keys(localStorage).filter(k => localStorage[k].includes('sk-ant')), alerts };
+    });
+    const secret = FAKE_KEY.slice(0, -4); for (const k of ['html', 'value', 'url', 'backup', 'db']) assert.ok(!s[k].includes(secret), k); assert.ok(s.backup.includes('"clothes"') && !s.backup.includes('claude')); assert.ok(!logs.concat(s.alerts).join().includes('sk-ant'));
+    assert.deepEqual(s.where, ['wardrobe.claude.key']); assert.match(s.state, /끝 네 자리 wxyz/); assert.match(s.use, /이번 달 1번 · 약 \$0\.03/);
+    const lim = await page.evaluate(async () => { const def = $('claLimit').value, set = v => { $('claLimit').value = v; $('claLimit').onchange(); }; set('-1'); const kept = $('claLimit').value; set('0.05'); goto('코디 추천'); const r = await askDone(); return { def, kept, msg: r.msg, n: r.used.n, why: r.cards }; });
+    assert.deepEqual([lim.def, lim.kept, lim.n, calls.length], ['5', '5', 1, 3]); assert.match(lim.msg, /한도에 닿아 보내지 않았습니다/); assert.ok(lim.why > 0);
+    const del = await page.evaluate(() => { goto('더보기'); $('claDel').click(); return [localStorage.getItem('wardrobe.claude.key'), $('claKeyRow').hidden, CLA._t.used().n]; }); assert.deepEqual(del, [null, false, 1]);
+  }, { apiErrors: true });
+
+  await check('v7.4 화면 폭·소매 묻기·늦은 답: 390 and 320 px do not overflow with a long wish and reason; sleeves are still asked and answering keeps the paid answer; an answer that arrives on another tab waits behind a link', async page => {
+    const long = '긴말'.repeat(60) + 'A'.repeat(80); let wait = 0;
+    const calls = await claude(page, async b => { if (wait) await new Promise(r => setTimeout(r, wait)); const g = three(b); g[0].reason = long; return sse(g); });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const m = await page.evaluate(async long => { $('claAsk').value = long; const wide = () => document.documentElement.scrollWidth > innerWidth; const r = await askDone(); const a = wide(); $('claWait').hidden = false; const w = wide(); $('claWait').hidden = true; goto('더보기'); const b = wide(), font = ['claAsk', 'claKey', 'claLimit'].map(i => parseFloat(getComputedStyle($(i)).fontSize)); goto('코디 추천'); return { a, w, b, font, why: r.why, ask: !!document.querySelector('.slask') }; }, long);
+      assert.deepEqual(m, { a: false, w: false, b: false, font: [16, 16, 16], why: 3, ask: true }, String(width));
+    }
+    const sl = await page.evaluate(async () => { await setSleeve('q1', '긴팔'); return { why: document.querySelectorAll('.recwhy').length, ask: !!document.querySelector('.slask'), sleeve: (await clothesDB()).find(c => c.id === 'q1').sleeve }; }); assert.deepEqual(sl, { why: 3, ask: false, sleeve: '긴팔' });
+    wait = 400; const late = await page.evaluate(async () => { recommend(); $('claGo').click(); await sleep(100); goto('옷장'); for (let i = 0; i < 100 && !toastText(); i++) await sleep(20); const t = toastText(), before = document.querySelectorAll('.recwhy').length; document.querySelector('#appToast button').click(); return { t, before, on: $('recommend').classList.contains('active'), why: document.querySelectorAll('.recwhy').length }; });
+    assert.match(late.t, /클로드의 답이 왔습니다/); assert.deepEqual([late.before, late.on, late.why, calls.length], [0, true, 3, 3]);
+    const gone = await page.evaluate(async () => { recommend(); await transaction(['clothes'], 'readwrite', tx => { for (const id of ['n1', 'n2', 'n3']) tx.objectStore('clothes').delete(id); }); await refresh(); $('claLast').click(); return $('claMsg').textContent; }); assert.match(gone, /다시 보여 줄 수 없습니다/);
+  });
+
+  await check('v7.4 많은 옷·고정한 옷·서비스 워커: 300 clothes send at most 70 and keep what the wish names; a pinned garment is in the request and required in every look; the service worker stores nothing from the API', async (page, context) => {
+    await page.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready.then(() => true));
+    const calls = await claude(page, b => { const one = (o, bt) => look(b, o, '네이비 니트', bt, '흰 운동화', null); return sse([one('베이지 코트', '청바지'), one('검정 패딩', '베이지 치노'), { ...one('베이지 코트', '회색 슬랙스'), top: 'T2' }]); });
+    const pin = await page.evaluate(async () => { setRecPin('top', 'n2'); recommend(); const r = await askDone(); return { tops: r.slots.map(s => s.top), banner: !!document.querySelector('.recpin'), msg: r.text }; });
+    assert.deepEqual([pin.tops, pin.banner], [['n2', 'n2'], true]); assert.match(calls[0].body.messages[0].content.at(-1).text, /모든 코디에 T1을\(를\)/);
+    const big = await page.evaluate(async () => { recPin = null; const base = clothes[0].image; for (let i = 0; i < 300; i++) clothes.push({ id: 'm' + i, image: base, category: ['상의', '하의', '아우터', '신발', '가방'][i % 5], type: '', color: '회색', season: '사계절', formality: i === 100 ? 3 : 1, memo: i === 100 ? '초록 카디건 긴팔' : '옷 ' + i + ' 긴팔', createdAt: 1, wearCount: 0, lastWorn: i === 100 ? Date.now() : null }); const q = await CLA._t.build({ t: 1, w: 'cold', T: 1, W: 'cold', pin: null, ask: '초록 카디건을 입을래요', noPhoto: true }); return { n: q.map.size, named: JSON.stringify(q.body).includes('초록 카디건 긴팔') }; });
+    assert.deepEqual(big, { n: 70, named: true });
+    const kept = await page.evaluate(async () => { const out = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(r.url); return out; }); assert.ok(kept.some(u => u.includes('claude-ask.js')), 'app file is kept for offline use'); assert.ok(!kept.some(u => u.includes('anthropic')));
+    const sw = readFileSync(join(root, 'sw.js'), 'utf8'); assert.match(sw, /req\.method !== 'GET'\) return/); assert.match(sw, /url\.origin !== self\.location\.origin/);
+  }, { sw: true });
 
   await browser.close(); server.close();
   console.log(`\n${passed} passed, ${failed} failed. Chromium only — iPhone Safari itself is not verified by this suite.`);
