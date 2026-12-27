@@ -414,8 +414,10 @@
   function installClosetTools(){
     const filters=$('filters');if(!filters||$('closetTools'))return;
     const div=document.createElement('div');div.id='closetTools';div.className='row';div.style.alignItems='center';
-    div.innerHTML=`<input id="closetSearch" type="search" placeholder="검색" title="이름·종류·색·브랜드로 찾기" aria-label="옷장 검색" autocomplete="off"><span id="closetSearchStat" class="small muted" style="flex:none" hidden></span><select id="closetSort" aria-label="옷장 정렬" style="flex:0 1 auto;width:auto;min-width:0;margin:0"><option value="recent">최근 등록</option><option value="stale">오래 안 입은</option><option value="most">많이 입은</option><option value="color">색상</option></select><button type="button" id="densityBtn" class="secondary" style="flex:none">4열</button>`;
-    filters.parentNode.insertBefore(div,filters);
+    div.innerHTML=`<span id="closetSearchStat" class="small muted" style="flex:none" hidden></span><select id="closetSort" aria-label="옷장 정렬"><option value="recent">최근 등록</option><option value="stale">오래 안 입은</option><option value="most">많이 입은</option><option value="color">색상</option></select><button type="button" id="densityBtn" class="secondary" style="flex:none">4열</button>`;
+    filters.parentNode.insertBefore(div,filters.nextSibling); // 정렬·보기는 칩 아래, 결과 바로 위
+    const search=document.createElement('input');search.id='closetSearch';search.type='search';search.placeholder='검색';search.title='이름·종류·색·브랜드로 찾기';search.setAttribute('aria-label','옷장 검색');search.autocomplete='off';
+    filters.parentNode.insertBefore(search,filters.parentNode.firstChild); // 제목 옆 자리라 화면 순서대로 맨 앞에 둔다
     const items=$('items');
     if(items&&!$('closetNoMatch')){const p=document.createElement('p');p.id='closetNoMatch';p.className='empty';p.hidden=true;items.parentNode.insertBefore(p,items.nextSibling)}
     $('closetSearch').oninput=e=>{closetQuery=e.target.value;safe(applyClosetTools,'옷장 검색')};
@@ -592,14 +594,12 @@
 .cal-cell.sel{outline:2px solid #166534}.cal-cell.today{border:1px solid #166534;color:#166534}
 .cal-cell .n{position:absolute;right:3px;bottom:2px;background:#171717;color:#fff;border-radius:999px;padding:0 5px;font-size:10px}
 .cal-day{margin-top:12px;border-top:1px solid #eee;padding-top:10px}
-#closetTools input{margin:0}#closetSearch{flex:1 1 120px;min-width:0}#closetSort{max-width:40%}
 #items.dense{grid-template-columns:repeat(4,1fr);gap:6px}
 #items.dense .item img{height:auto;aspect-ratio:1/1}
 #items.dense .info{padding:3px 5px}
 #items.dense .info>:not(.title){display:none}
 #items.dense .info .title{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ofAddBtn{width:100%}.of-acts{margin:10px 0 4px}.of-acts button{font-size:14px;padding:11px 6px;min-height:44px}
-#closetTools select{padding:10px 8px;font-size:16px}
 #ofToast{position:fixed;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#171717;color:#fff;border-radius:999px;padding:9px 14px;font-size:13px;z-index:60;max-width:90vw;display:none}
 #ofToast.show{display:block}`;
     document.head.appendChild(s);
