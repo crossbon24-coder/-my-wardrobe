@@ -43,7 +43,7 @@ async function fresh(opts = {}) {
     window.jpeg = async (color, size = 64) => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, size, size); x.fillStyle = '#fff'; x.fillRect(size / 4, size / 4, size / 2, size / 2); return new Promise(r => c.toBlob(r, 'image/jpeg', .8)); };
     window.seed = async specs => {
       const rows = [];
-      for (const [i, s] of specs.entries()) rows.push({ id: s.id, image: s.image || await jpeg(`hsl(${(i * 47) % 360},60%,50%)`), category: s.category, type: s.type || '', color: s.color || '회색', season: s.season || '사계절', formality: 2, memo: s.memo || '', createdAt: 1000 + i, wearCount: s.wearCount || 0, lastWorn: s.lastWorn || null, ...(s.partial ? { partial: true } : {}) });
+      for (const [i, s] of specs.entries()) rows.push({ id: s.id, image: s.image || await jpeg(`hsl(${(i * 47) % 360},60%,50%)`), category: s.category, type: s.type || '', color: s.color || '회색', season: s.season || '사계절', formality: 2, memo: s.memo || '', createdAt: 1000 + i, wearCount: s.wearCount || 0, lastWorn: s.lastWorn || null, ...(s.partial ? { partial: true } : {}), ...(s.sleeve ? { sleeve: s.sleeve } : {}) });
       await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const r of rows) st.put(r); });
       await refresh();
     };
@@ -386,7 +386,7 @@ async function check(name, fn, opts) {
   await check('Recommend: 3 combos with distinct tops and bottoms; outer when cold or formal, bag when formal, none when hot; 다른 추천 moves on', async page => {
     const r = await page.evaluate(async () => {
       const specs = [];
-      for (let i = 0; i < 5; i++) specs.push({ id: 'top' + i, category: '상의', memo: '상의' + i, color: ['검정', '흰색', '회색', '네이비', '베이지'][i] });
+      for (let i = 0; i < 5; i++) specs.push({ id: 'top' + i, category: '상의', sleeve: '긴팔', memo: '상의' + i, color: ['검정', '흰색', '회색', '네이비', '베이지'][i] });
       for (let i = 0; i < 4; i++) specs.push({ id: 'bot' + i, category: '하의', memo: '하의' + i, color: ['검정', '블루', '베이지', '회색'][i] });
       specs.push({ id: 'shoe', category: '신발', memo: '신발' }, { id: 'coat', category: '아우터', memo: '코트', season: '겨울' }, { id: 'bag', category: '가방', memo: '가방' });
       await seed(specs); goto('코디 추천');
@@ -405,7 +405,7 @@ async function check(name, fn, opts) {
   await check('Recommend: on normal-weather weekends and dates a spring/fall jacket is the outer (not the winter padding); none when only winter outers; the reason says so', async page => {
     const r = await page.evaluate(async () => {
       const specs = [];
-      for (let i = 0; i < 4; i++) specs.push({ id: 'top' + i, category: '상의', memo: '상의' + i }, { id: 'bot' + i, category: '하의', memo: '하의' + i });
+      for (let i = 0; i < 4; i++) specs.push({ id: 'top' + i, category: '상의', sleeve: '긴팔', memo: '상의' + i }, { id: 'bot' + i, category: '하의', memo: '하의' + i });
       specs.push({ id: 'shoe', category: '신발', memo: '신발' }, { id: 'jk', category: '아우터', memo: '재킷', season: '봄/가을' }, { id: 'pd', category: '아우터', memo: '패딩', season: '겨울' });
       await seed(specs); goto('코디 추천');
       const run = (o, w) => { $('occasion').value = String(o); $('weather').value = w; recommend(); return recommendations.map(c => c.slots.outer); };
@@ -561,7 +561,7 @@ async function check(name, fn, opts) {
   await check('Recommend: 다른 추천 shows new tops and bottoms; outer and shoes vary within a page; the reason text matches the result', async page => {
     const r = await page.evaluate(async () => {
       const specs = [];
-      for (let i = 0; i < 7; i++) specs.push({ id: 'top' + i, category: '상의', memo: '상의' + i });
+      for (let i = 0; i < 7; i++) specs.push({ id: 'top' + i, category: '상의', sleeve: '긴팔', memo: '상의' + i });
       for (let i = 0; i < 7; i++) specs.push({ id: 'bot' + i, category: '하의', memo: '하의' + i });
       for (let i = 0; i < 3; i++) specs.push({ id: 'sh' + i, category: '신발', memo: '신발' + i }, { id: 'ou' + i, category: '아우터', memo: '아우터' + i, season: '겨울' });
       await seed(specs); goto('코디 추천');
@@ -911,7 +911,7 @@ async function check(name, fn, opts) {
     const r = await page.evaluate(async () => {
       const spec = [['tf', '상의', '셔츠', '봄/가을', 3], ['tc', '상의', '티셔츠', '여름', 1], ['bf', '하의', '슬랙스', '사계절', 3], ['bc', '하의', '쇼츠', '여름', 1],
         ['sf', '신발', '구두', '사계절', 3], ['sc', '신발', '샌들', '여름', 1], ['of', '아우터', '코트', '겨울', 3], ['oc', '아우터', '패딩', '겨울', 1]];
-      await seed(spec.map(([id, category, type]) => ({ id, category, type, memo: type })));
+      await seed(spec.map(([id, category, type]) => ({ ...(id === 'tf' ? { sleeve: '긴팔' } : {}), id, category, type, memo: type })));
       await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const [id, , , season, formality] of spec) { const q = st.get(id); q.onsuccess = () => st.put({ ...q.result, season, formality, color: '회색' }); } });
       await refresh();
       const hot = recommendCombos(3, 'hot')[0].slots, cold = recommendCombos(3, 'cold')[0].slots;
@@ -1217,7 +1217,7 @@ async function check(name, fn, opts) {
 
   await check('Shoes, bags and outers follow the combo, not only the purpose: no dress shoes with shorts at work or with a casual date combo; one formal bag does not fill all three work combos; cold work days pick the winter coat first', async page => {
     const r = await page.evaluate(async () => {
-      const put = async (spec) => { await seed(spec.map(([id, category, type, season]) => ({ id, category, type, memo: type, season }))); await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const [id, , , , f] of spec) { const q = st.get(id); q.onsuccess = () => st.put({ ...q.result, formality: f, color: '회색' }); } }); await refresh(); };
+      const put = async (spec) => { await seed(spec.map(([id, category, type, season]) => ({ ...(id === 'tf' ? { sleeve: '긴팔' } : {}), id, category, type, memo: type, season }))); await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const [id, , , , f] of spec) { const q = st.get(id); q.onsuccess = () => st.put({ ...q.result, formality: f, color: '회색' }); } }); await refresh(); };
       await put([['tf', '상의', '셔츠', '사계절', 3], ['tc1', '상의', '티셔츠', '여름', 1], ['tc2', '상의', '티셔츠', '여름', 1], ['bf', '하의', '슬랙스', '사계절', 3], ['bc1', '하의', '쇼츠', '여름', 1], ['bc2', '하의', '쇼츠', '여름', 1],
         ['sf', '신발', '구두', '사계절', 3], ['sc1', '신발', '스니커즈', '사계절', 1], ['sc2', '신발', '스니커즈', '사계절', 1], ['g1', '가방', '브리프케이스', '사계절', 3], ['g2', '가방', '토트', '사계절', 1], ['g3', '가방', '토트', '사계절', 1],
         ['oc', '아우터', '코트', '겨울', 3], ['ob', '아우터', '블레이저', '봄/가을', 3], ['op', '아우터', '패딩', '겨울', 1]]);
@@ -1378,7 +1378,7 @@ async function check(name, fn, opts) {
 
   await check('Pinned recommendations follow the pinned item: a formal shirt on a hot weekend gets slacks and dress shoes, pinned dress shoes lead with formal clothes, a winter coat on a hot day switches to its season with a note, opposite-season clothes do not fill out a short screen; pins survive a data refresh, follow category changes, and releasing returns to today\'s last screen', async page => {
     const r = await page.evaluate(async () => {
-      const put = async spec => { await seed(spec.map(([id, category, type, season]) => ({ id, category, type, memo: type + id, season }))); await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const [id, , , , f] of spec) { const q = st.get(id); q.onsuccess = () => st.put({ ...q.result, formality: f, color: '회색' }); } }); await refresh(); };
+      const put = async spec => { await seed(spec.map(([id, category, type, season]) => ({ ...(id === 'tf' ? { sleeve: '긴팔' } : {}), id, category, type, memo: type + id, season }))); await transaction(['clothes'], 'readwrite', tx => { const st = tx.objectStore('clothes'); for (const [id, , , , f] of spec) { const q = st.get(id); q.onsuccess = () => st.put({ ...q.result, formality: f, color: '회색' }); } }); await refresh(); };
       await put([['tf', '상의', '셔츠', '사계절', 3], ['tc', '상의', '티셔츠', '여름', 1], ['tc2', '상의', '티셔츠', '여름', 1], ['bf', '하의', '슬랙스', '사계절', 3], ['bc', '하의', '쇼츠', '여름', 1], ['bc2', '하의', '데님', '사계절', 1],
         ['sf', '신발', '구두', '사계절', 3], ['sc', '신발', '샌들', '여름', 1], ['ow', '아우터', '코트', '겨울', 3]]);
       goto('코디 추천'); $('occasion').value = '1'; $('weather').value = 'hot';
@@ -2169,7 +2169,7 @@ async function check(name, fn, opts) {
     assert.equal(r.hot.n, 0); assert.match(r.hot.text, /더운 날.*상의/);
   });
 
-  await check('v7.3 고정·다시 열기·소매 모름: a pinned padding never gets short sleeves and a pinned short-sleeve shirt moves off the cold day with a note; a screen saved earlier today with short sleeves is not shown again; a shirt with unknown sleeves is named on cold days only', async page => {
+  await check('v7.3 고정·다시 열기·소매 모름: a pinned padding never gets short sleeves and a pinned short-sleeve shirt moves off the cold day with a note; a screen saved earlier today with short sleeves is not shown again', async page => {
     await page.evaluate(REC73);
     const r = await page.evaluate(async () => {
       const short = ['ss', 'ss3', 'te', 'po', 'sl', 'ks'], all = [];
@@ -2180,12 +2180,80 @@ async function check(name, fn, opts) {
       recPin = null; $('result').replaceChildren();
       const at = Date.now() + 1000, m = { v: 1, days: { [recDay()]: { '1|cold': { keys: ['ss|je'], items: ['ss', 'je'], last: [{ key: 'ss|je', score: 1, kind: '', at, slots: { outer: 'pd', top: 'ss', bottom: 'je', shoes: 'sn', bag: null } }] } } } };
       localStorage.setItem('wardrobe.recMemory', JSON.stringify(m)); goto('옷장'); goto('코디 추천'); const restored = $('result').innerText;
-      await wearing([...closet73.filter(x => ['je', 'sk', 'sn', 'pd'].includes(x[0])), ['un', '상의', '셔츠', '사계절', 1, '체크 셔츠']]);
-      recommend(); const cold = $('result').innerText; $('weather').value = 'normal'; recommend(); const normal = $('result').innerText;
-      return { pinnedShort, n: all.length, pinTop, restored, cold, normal };
+      return { pinnedShort, n: all.length, pinTop, restored };
     });
     assert.ok(r.n >= 18); assert.equal(r.pinnedShort, 0); assert.match(r.pinTop.note, /고정한 옷/); assert.ok(!r.pinTop.outers.some(o => ['pd', 'ct'].includes(o)), JSON.stringify(r.pinTop.outers));
-    assert.ok(!/반팔/.test(r.restored), r.restored); assert.match(r.cold, /체크 셔츠[^\n]*소매/); assert.ok(!/소매/.test(r.normal));
+    assert.ok(!/반팔/.test(r.restored), r.restored);
+  });
+
+  // v7.3 소매 묻기: 이름에 표시가 없는 셔츠·티셔츠·폴로는 추천 화면에서 긴팔·반팔을 고르기 전까지 추운 날에 나오지 않는다
+  const ASK = [['un', '상의', '셔츠', '사계절', 1, '체크 셔츠'], ['uf', '상의', '셔츠', '봄/가을', 3, '하늘색 셔츠'], ['ut', '상의', '티셔츠', '봄/가을', 1, '줄무늬 티'], ['up', '상의', '폴로', '사계절', 1, '피케 폴로'], ['ux', '상의', '', '봄/가을', 1, '선물 받은 옷'],
+    ['kn', '상의', '니트', '사계절', 1, '회색 니트'], ['mt', '상의', '맨투맨', '봄/가을', 1, '맨투맨'], ['hd', '상의', '후드', '사계절', 1, '후드'], ['ws', '상의', '셔츠', '겨울', 1, '플란넬 셔츠'], ['su', '상의', '셔츠', '여름', 1, '하와이안 셔츠'], ['li', '상의', '셔츠', '사계절', 1, '린넨 셔츠'],
+    ['je', '하의', '데님', '사계절', 1, '청바지'], ['sk', '하의', '슬랙스', '사계절', 3, '슬랙스'], ['ch', '하의', '치노', '사계절', 1, '치노'], ['sn', '신발', '스니커즈', '사계절', 1, '운동화'], ['pd', '아우터', '패딩', '겨울', 1, '패딩'], ['ct', '아우터', '코트', '겨울', 3, '코트']];
+  await check('v7.3 소매 모름: over 60 days shirts, tees, polos and untyped tops without a sleeve word (사계절 and 봄/가을) never appear on cold days on any path; knits, sweatshirts, hoodies and winter tops need no answer; a chosen sleeve wins over name, type and season', async page => {
+    await page.evaluate(REC73);
+    const r = await page.evaluate(async ASK => {
+      await wearing(ASK); const unknown = ['un', 'uf', 'ut', 'up', 'ux'], out = {};
+      out.cold = sweep('cold').used.filter(id => unknown.includes(id)); out.pinned = sweep('cold', { pin: { slot: 'outer', id: 'pd' } }).used.filter(id => unknown.includes(id)); out.normal = sweep('normal').pairs.filter(p => /^(pd|ct)\+u/.test(p));
+      out.normalUsed = unknown.some(id => sweep('normal').used.includes(id));
+      goto('코디'); $('weather').value = 'cold'; out.fill = []; for (let i = 0; i < 12; i++) { OF.fillRec(); await sleep(5); out.fill.push(JSON.parse(localStorage.getItem('wardrobe.outfitDraft') || '{}')?.draft?.top); }
+      const at0 = Date.now() + 1000; localStorage.setItem('wardrobe.recMemory', JSON.stringify({ v: 1, days: { [recDay()]: { '1|cold': { keys: ['un|je'], items: ['un', 'je'], last: [{ key: 'un|je', score: 1, kind: '', at: at0, slots: { outer: 'pd', top: 'un', bottom: 'je', shoes: 'sn', bag: null } }] } } } }));
+      $('occasion').value = '1'; $('result').replaceChildren(); goto('추천'); out.restored = document.querySelectorAll('.reccard').length; localStorage.removeItem('wardrobe.recMemory');
+      goto('추천'); $('occasion').value = '1'; recommend(); out.asked = [...document.querySelectorAll('.slitem span')].map(e => e.textContent).sort();
+      const at = id => clothes.find(c => c.id === id), sv = o => sleeveOf({ category: '상의', type: '셔츠', season: '사계절', memo: '', ...o });
+      out.wins = [sv({ memo: '반팔 셔츠', sleeve: '긴팔' }), sv({ type: '니트', season: '겨울', sleeve: '반팔' }), sv({ memo: '긴팔 셔츠', sleeve: '반팔' }), sv({ sleeve: '이상한 값' }), sv({ sleeve: '' })];
+      at('un').sleeve = '긴팔'; at('uf').sleeve = '반팔'; at('kn').sleeve = '반팔'; out.after = sweep('cold').used.filter(id => ['un', 'uf', 'kn'].includes(id));
+      $('weather').value = 'normal'; recommend(); out.normalAsk = !!document.querySelector('.slask'); return out;
+    }, ASK);
+    assert.deepEqual([r.cold, r.pinned, r.normal], [[], [], []]); assert.equal(r.normalUsed, true); assert.equal(r.restored, 0); assert.ok(r.fill.length === 12 && r.fill.every(id => id && !/^(u|s|l)/.test(id)), JSON.stringify(r.fill));
+    assert.deepEqual(r.asked, ['선물 받은 옷', '줄무늬 티', '체크 셔츠', '피케 폴로', '하늘색 셔츠']); assert.deepEqual(r.wins, ['long', 'short', 'short', '', '']); assert.deepEqual(r.after, ['un']); assert.equal(r.normalAsk, false);
+  });
+
+  await check('v7.3 소매 묻기: the cold screen shows photo, name and 긴팔/반팔 in one row; a tap saves only that garment and updates the recommendation, 되돌리기 restores it exactly; with no usable tops the reason and buttons show together; a pinned unknown top is asked alone; no overflow at 390 and 320', async page => {
+    await page.evaluate(REC73);
+    const r = await page.evaluate(async ASK => {
+      const put = async ids => { await wearing(ASK.filter(x => ids.includes(x[0]))); await transaction(['clothes'], 'readwrite', tx => { for (const c of clothes) tx.objectStore('clothes').put(c); }); await refresh(); };
+      const row = async id => { const { image, ...c } = (await clothesDB()).find(c => c.id === id); return c; }, btn = (name, v) => document.querySelector(`[aria-label="${name} ${v}"]`), names = () => [...document.querySelectorAll('.slitem span')].map(e => e.textContent), out = {};
+      await put(['un', 'uf', 'je', 'sk', 'sn', 'pd']); goto('추천'); $('occasion').value = '1'; $('weather').value = 'cold'; recommend();
+      out.none = { text: $('result').innerText, names: names().length, looks: document.querySelectorAll('.reccard').length };
+      const before = await row('un'), other = JSON.stringify(await row('uf'));
+      btn('체크 셔츠', '긴팔').click(); await sleep(150); out.long = { sleeve: (await row('un')).sleeve, tops: recommendations.map(c => c.slots.top), names: names(), toast: toastText(), other: JSON.stringify(await row('uf')) === other };
+      document.querySelector('#appToast button').click(); await sleep(150); out.undo = { same: JSON.stringify(await row('un')) === JSON.stringify(before), hasKey: 'sleeve' in await row('un'), names: names().length, looks: recommendations.length };
+      await put(['un', 'uf', 'kn', 'mt', 'hd', 'je', 'sk', 'ch', 'sn', 'pd']); goto('추천'); recommend(); recommend(true); const shown = JSON.stringify(recommendations.map(c => c.slots));
+      out.photos = [...document.querySelectorAll('.slitem img')].every(i => i.getBoundingClientRect().width > 40); btn('하늘색 셔츠', '반팔').click(); await sleep(150); out.short = { sleeve: (await row('uf')).sleeve, kept: JSON.stringify(recommendations.map(c => c.slots)) === shown, names: names() };
+      setRecPin('top', 'un'); recommend(); out.pin = { note: document.querySelector('#result .warn')?.textContent || '', names: names(), outers: recommendations.map(c => c.slots.outer).filter(Boolean) };
+      btn('체크 셔츠', '긴팔').click(); await sleep(150); out.pinLong = { names: names(), note: !!document.querySelector('#result .warn'), tops: [...new Set(recommendations.map(c => c.slots.top))], outer: recommendations[0].slots.outer };
+      recPin = null; await put(ASK.map(x => x[0])); goto('추천'); recommend(); return out;
+    }, ASK);
+    assert.deepEqual([r.none.names, r.none.looks], [2, 0]); assert.match(r.none.text, /소매를 모르는 상의 2벌/); assert.match(r.none.text, /체크 셔츠/);
+    assert.equal(r.long.sleeve, '긴팔'); assert.ok(r.long.tops.length && r.long.tops.every(t => t === 'un')); assert.deepEqual(r.long.names, ['하늘색 셔츠']); assert.match(r.long.toast, /체크 셔츠.*긴팔.*되돌리기/); assert.equal(r.long.other, true);
+    assert.deepEqual(r.undo, { same: true, hasKey: false, names: 2, looks: 0 }); assert.equal(r.photos, true); assert.deepEqual(r.short, { sleeve: '반팔', kept: true, names: ['체크 셔츠'] });
+    assert.match(r.pin.note, /소매를 몰라/); assert.deepEqual(r.pin.names, ['체크 셔츠']); assert.deepEqual(r.pin.outers, []); assert.deepEqual(r.pinLong, { names: [], note: false, tops: ['un'], outer: 'pd' });
+    for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); const m = await page.evaluate(() => ({ h: document.querySelector('.slask').getBoundingClientRect().height, wide: document.documentElement.scrollWidth > innerWidth + 1, tap: Math.min(...[...document.querySelectorAll('.slitem button')].map(b => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))), n: document.querySelectorAll('.slitem').length })); assert.equal(m.wide, false); assert.ok(m.h < 150 && m.tap >= 44 && m.n === 5, width + JSON.stringify(m)); }
+  });
+
+  await check('v7.3 소매 저장: the edit window and the add list offer 소매 for tops only, empty at first; editing other fields keeps it and clearing removes it; backup, restore and merge keep it; old backups without it still load and do not erase it', async page => {
+    const r = await page.evaluate(async () => {
+      const out = {}, row = async id => (await clothesDB()).find(c => c.id === id), es = () => $('editSleeve'), names = async f => JSON.parse(await f.text());
+      await seed([{ id: 'a', category: '상의', type: '셔츠', memo: '체크 셔츠' }, { id: 'p', category: '하의', type: '데님', memo: '청바지' }]);
+      openEdit('p'); out.pants = es().hidden; closeEdit(); openEdit('a'); out.top = [es().hidden, es().value, [...es().options].map(o => o.value)]; await saveEdit(); out.untouched = 'sleeve' in await row('a');
+      openEdit('a'); es().value = '긴팔'; out.dirty = editDirty(); await saveEdit(); out.saved = (await row('a')).sleeve; openEdit('a'); $('editMemo').value = '새 이름'; await saveEdit(); out.kept = [(await row('a')).sleeve, (await row('a')).memo];
+      const pack = async rows => ({ app: 'my-wardrobe', version: '7.3', createdAt: new Date().toISOString(), clothes: await Promise.all(rows.map(async c => ({ ...c, image: await b64(c.image) }))), outfits: [] }), rows = await clothesDB();
+      const text = await backupBlob(await pack(rows)).text(), prepared = await prepareRestore(JSON.parse(text)); await replaceWardrobe(prepared); await refresh(); out.roundTrip = (await row('a')).sleeve;
+      const { sleeve, ...oldA } = await row('a'), mine = await row('a'), plan = (l, i) => planMerge({ clothes: [l], outfits: [] }, { clothes: [i], outfits: [] }, { c: {}, o: {}, w: {} });
+      const newer = plan(mine, { ...oldA, memo: '다른 폰', updatedAt: mine.updatedAt + 5 }), tie = plan(mine, oldA), gain = plan(oldA, mine), cleared = plan(mine, { ...mine, sleeve: '', updatedAt: mine.updatedAt + 5 });
+      out.merge = [newer.putC[0].sleeve, newer.putC[0].memo, tie.putC.length, tie.conflicts.length, gain.putC[0].sleeve, gain.conflicts.length, cleared.putC[0].sleeve];
+      const old = await pack([oldA]); await replaceWardrobe(await prepareRestore(JSON.parse(JSON.stringify(old)))); await refresh(); out.old = 'sleeve' in await row('a');
+      out.bad = await prepareRestore({ ...old, clothes: [{ ...old.clothes[0], sleeve: 3 }] }).then(() => '', e => e.message);
+      openEdit('a'); es().value = '반팔'; await saveEdit(); openEdit('a'); es().value = ''; await saveEdit(); out.clear = (await row('a')).sleeve;
+      openEdit('a'); es().value = '반팔'; $('editCategory').value = '하의'; $('editCategory').onchange(); out.hides = es().hidden; await saveEdit(); out.moved = (await row('a')).sleeve || '';
+      const q = async (category, sleeve) => ({ image: await jpeg('#345'), category, type: '', color: '네이비', autoRgb: [1, 2, 3], autoColor: '네이비', colorAnalysis: { reliable: true }, manual: {}, requestId: 0, aiStatus: '', season: '사계절', formality: 1, memo: category + '새옷', ...(sleeve === undefined ? {} : { sleeve }), wardrobeDetails: { product: { name: '상품' } } });
+      batch = [await q('상의'), await q('하의')]; renderQueue(); const sel = i => document.querySelector(`[aria-label="사진 ${i} 소매"]`); out.queue = [sel(1)?.value, !!sel(2)]; sel(1).value = '반팔'; sel(1).onchange(); batch.push(await q('상의')); goto('옷 등록'); await saveBatch();
+      out.batch = (await clothesDB()).filter(c => /새옷/.test(c.memo)).sort((x, y) => y.createdAt - x.createdAt).map(c => ['sleeve' in c ? c.sleeve : null, c.wardrobeDetails.product.name]); out.ver = db.version; return out;
+    });
+    assert.deepEqual([r.pants, r.top, r.untouched], [true, [false, '', ['', '긴팔', '반팔']], false]); assert.deepEqual([r.dirty, r.saved, r.kept, r.roundTrip], [true, '긴팔', ['긴팔', '새 이름'], '긴팔']);
+    assert.deepEqual(r.merge, ['긴팔', '다른 폰', 0, 0, '긴팔', 0, '']); assert.equal(r.old, false); assert.match(r.bad, /sleeve/); assert.deepEqual([r.clear, r.hides, r.moved], ['', true, '']);
+    assert.deepEqual([r.queue, r.batch, r.ver], [['', false], [['반팔', '상품'], [null, '상품'], [null, '상품']], 1]);
   });
 
   await check('v7.3 옷장 중분류: a category shows the kinds you own (전체 first, 기타 last, saved type before name), nothing for 전체 or a single kind; it combines with search, sort and select-all, resets when the category changes or the kind disappears; every garment is in exactly one kind; no overflow at 390 and 320', async page => {
