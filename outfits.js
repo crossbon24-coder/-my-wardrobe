@@ -415,7 +415,7 @@
     const filters=$('filters');if(!filters||$('closetTools'))return;
     const div=document.createElement('div');div.id='closetTools';div.className='row';div.style.alignItems='center';
     div.innerHTML=`<span id="closetSearchStat" class="small muted" style="flex:none" hidden></span><select id="closetSort" aria-label="옷장 정렬"><option value="recent">최근 등록</option><option value="stale">오래 안 입은</option><option value="most">많이 입은</option><option value="color">색상</option></select><button type="button" id="densityBtn" class="secondary" style="flex:none">4열</button>`;
-    filters.parentNode.insertBefore(div,filters.nextSibling); // 정렬·보기는 칩 아래, 결과 바로 위
+    filters.parentNode.insertBefore(div,($('subFilters')||filters).nextSibling); // 정렬·보기는 칩(중분류 포함) 아래, 결과 바로 위
     const search=document.createElement('input');search.id='closetSearch';search.type='search';search.placeholder='검색';search.title='이름·종류·색·브랜드로 찾기';search.setAttribute('aria-label','옷장 검색');search.autocomplete='off';
     filters.parentNode.insertBefore(search,filters.parentNode.firstChild); // 제목 옆 자리라 화면 순서대로 맨 앞에 둔다
     const items=$('items');

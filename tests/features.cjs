@@ -2188,6 +2188,39 @@ async function check(name, fn, opts) {
     assert.ok(!/반팔/.test(r.restored), r.restored); assert.match(r.cold, /체크 셔츠[^\n]*소매/); assert.ok(!/소매/.test(r.normal));
   });
 
+  await check('v7.3 옷장 중분류: a category shows the kinds you own (전체 first, 기타 last, saved type before name), nothing for 전체 or a single kind; it combines with search, sort and select-all, resets when the category changes or the kind disappears; every garment is in exactly one kind; no overflow at 390 and 320', async page => {
+    const r = await page.evaluate(async () => {
+      const pads = Array.from({ length: 9 }, (_, i) => ({ id: 'p' + i, category: '아우터', type: '패딩', memo: `숏 패딩 ${i}`, color: i % 2 ? '검정' : '회색', wearCount: i }));
+      await seed([...pads, { id: 'c1', category: '아우터', type: '코트', memo: '울 코트' }, { id: 'n1', category: '아우터', memo: '경량 패딩' }, { id: 'u1', category: '아우터', memo: '겉옷' }, { id: 'e1', category: '아우터', type: '기타', memo: '패딩 조끼' },
+        ...['티셔츠', '셔츠', '니트', '맨투맨', '후드', '폴로', '기타'].map((type, i) => ({ id: 't' + i, category: '상의', type, memo: type })), { id: 'b1', category: '하의', type: '데님', memo: '청바지' }, { id: 'b2', category: '하의', type: '데님', memo: '데님' }]);
+      const row = () => $('subFilters'), chips = () => row().hidden ? [] : [...row().children].map(b => b.textContent), on = () => row().querySelector('.on')?.textContent, tap = (box, name) => [...$(box).children].find(b => b.textContent === name).click(), n = () => visibleCards().length;
+      const before = JSON.stringify((await clothesDB()).map(({ image, ...c }) => c)), out = { all: chips() };
+      tap('filters', '아우터'); out.outer = chips(); out.on = on(); out.nAll = n();
+      out.sum = 0; for (const k of chips().slice(1)) { tap('subFilters', k); out.sum += n(); if (k === '기타') out.etc = visibleCards().sort(); }
+      tap('subFilters', '패딩'); out.pads = n();
+      const q = $('closetSearch'); q.value = '검정'; q.oninput({ target: q }); out.search = n(); q.value = ''; q.oninput({ target: q });
+      const so = $('closetSort'); so.value = 'most'; so.onchange({ target: so }); out.top = visibleCards()[0]; so.value = 'recent'; so.onchange({ target: so });
+      $('selBtn').click(); $('selAll').click(); out.sel = $('selCount').textContent; $('selBtn').click();
+      await refresh(); out.keep = [on(), n()];
+      tap('filters', '하의'); out.single = chips(); out.nBottom = n(); tap('filters', '아우터'); out.reset = [on(), n()];
+      tap('subFilters', '코트'); await transaction(['clothes'], 'readwrite', tx => tx.objectStore('clothes').delete('c1')); await refresh(); out.gone = [on(), chips().includes('코트'), n()];
+      tap('filters', '안 입어 봄'); out.never = chips(); tap('filters', '전체');
+      out.same = before.replace(/\{"id":"c1"[^}]*\},?/, '') === JSON.stringify((await clothesDB()).map(({ image, ...c }) => c));
+      return out;
+    });
+    assert.deepEqual([r.all, r.single, r.never], [[], [], []]); assert.deepEqual(r.outer, ['전체', '코트', '패딩', '기타']); assert.equal(r.on, '전체'); assert.deepEqual([r.nAll, r.sum, r.pads, r.search, r.nBottom], [13, 13, 10, 4, 2]);
+    assert.deepEqual(r.etc, ['겉옷', '패딩 조끼']); assert.equal(r.top, '숏 패딩 8'); assert.match(r.sel, /^10벌/); assert.deepEqual(r.keep, ['패딩', 10]); assert.deepEqual(r.reset, ['전체', 13]); assert.deepEqual(r.gone, ['전체', false, 12]); assert.equal(r.same, true);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const m = await page.evaluate(async () => {
+        const tap = name => [...$('filters').children].find(b => b.textContent === name).click(), box = id => $(id).getBoundingClientRect();
+        window.scrollTo(0, 0); tap('상의'); await sleep(30); const a = { order: box('filters').bottom <= box('subFilters').top + 1 && box('subFilters').bottom <= box('closetTools').top + 1 && box('closetTools').bottom <= box('items').top + 1, h: box('subFilters').height, wide: document.documentElement.scrollWidth > innerWidth + 1, small: parseFloat(getComputedStyle($('subFilters').children[0]).fontSize) < parseFloat(getComputedStyle($('filters').children[0]).fontSize) };
+        tap('전체'); window.scrollTo(0, 700); await sleep(30); a.stuck = [box('filters').top, box('filters').height]; tap('아우터'); await sleep(30); a.seen = box('subFilters').top >= box('filters').bottom - 1 && box('subFilters').bottom < innerHeight; window.scrollTo(0, 400); await sleep(30); a.away = box('subFilters').bottom <= box('filters').bottom; return a;
+      });
+      assert.deepEqual([m.order, m.wide, m.small, m.seen, m.away], [true, false, true, true, true], width + JSON.stringify(m)); assert.ok(m.h <= 46 && m.stuck[0] === 0 && m.stuck[1] <= 50, JSON.stringify(m));
+    }
+  });
+
   await browser.close(); server.close();
   console.log(`\n${passed} passed, ${failed} failed. Chromium only — iPhone Safari itself is not verified by this suite.`);
   process.exit(failed ? 1 : 0);

@@ -58,6 +58,11 @@ body:has(#closet.active) main{padding:12px 16px 110px}
 #filters{position:sticky;top:env(safe-area-inset-top);z-index:3;gap:18px;margin:8px calc(var(--side)*-1) 0;padding:0 var(--side);border:0;background:#fff;scroll-padding:0 var(--side)}
 #filters .chip{min-height:48px;padding:0;border:0;font-size:19px;font-weight:600;letter-spacing:-.6px;color:#767672}
 #filters .chip.on{color:var(--ink);font-weight:800}
+/* 중분류: 고정된 큰 분류 줄과 달리 사진과 함께 올라간다 */
+#subFilters{gap:16px;margin:0 calc(var(--side)*-1);padding:0 var(--side);border:0;scroll-padding:0 var(--side)}
+#subFilters[hidden]{display:none}
+#subFilters .chip{min-height:44px;padding:0;border:0;font-size:14px;font-weight:500;color:var(--mute)}
+#subFilters .chip.on{color:var(--ink);font-weight:700}
 #closetTools{gap:0;margin:0 0 6px;min-height:44px}
 #closetTools>*{flex:none}
 #closetSearchStat{margin-right:12px;font-size:14px;font-weight:700;color:var(--ink)}
@@ -218,7 +223,7 @@ body:has(#closet.active) nav button.active{color:var(--ink);font-weight:700}
 .fl-x,.cal-cell{min-height:0}
 #appToast button,.updatebar button{min-height:32px}
 </style><div id="updateBar" class="updatebar"><span id="updateText"></span><button onclick="applyUpdate()">업데이트</button><button onclick="dismissUpdate()">닫기</button></div><header><h1>내 옷장</h1><div class="sub" id="summary">불러오는 중...</div></header>
-<main><section id="closet" class="page active"><div id="safety" hidden></div><div class="pasterow"><button class="secondary pastebtn" id="closetPasteBtn" onclick="if(typeof pasteProduct==='function')pasteProduct()">쇼핑몰 상품 붙여넣기</button><p class="small pastehint">누른 뒤 버튼 위의 작은 <b>'붙여넣기'</b>를 누르세요</p></div><div class="chips" id="filters"></div><div id="items" class="grid"></div><div id="empty" class="empty">아직 등록된 옷이 없습니다.</div><button id="addFab" class="fab" onclick="goAdd()">+ 옷 등록</button></section>
+<main><section id="closet" class="page active"><div id="safety" hidden></div><div class="pasterow"><button class="secondary pastebtn" id="closetPasteBtn" onclick="if(typeof pasteProduct==='function')pasteProduct()">쇼핑몰 상품 붙여넣기</button><p class="small pastehint">누른 뒤 버튼 위의 작은 <b>'붙여넣기'</b>를 누르세요</p></div><div class="chips" id="filters"></div><div class="chips" id="subFilters" role="group" aria-label="중분류" hidden></div><div id="items" class="grid"></div><div id="empty" class="empty">아직 등록된 옷이 없습니다.</div><button id="addFab" class="fab" onclick="goAdd()">+ 옷 등록</button></section>
 <section id="add" class="page"><div class="pagebar"><button type="button" class="ghost" onclick="goCloset()">‹ 옷장</button></div><div class="card"><h2>옷 등록 <span class="badge">기기 내 AI 분류</span></h2><p class="small">사진을 고르면 이 기기에서 분류와 색을 추정합니다(외부로 보내지 않음). 주황색으로 표시된 칸만 골라 주세요.</p><label for="photo" class="bigbtn" id="photoLabel">사진으로 옷 추가</label><input aria-label="등록할 옷 사진" id="photo" class="vh" type="file" accept="image/*" multiple><div id="modelStatus" class="small"></div><div id="queue" class="queue"></div><button id="batchBtn" style="display:none" onclick="saveBatch()">모두 저장</button><button id="clearBatchBtn" class="secondary" style="display:none;margin-top:8px;width:100%" onclick="clearBatch()">목록 비우기</button><button id="diagnosticBtn" class="secondary" hidden onclick="exportDiagnostics()">테스트 결과 내려받기 (사진 제외)</button><p id="diagnosticHelp" class="small" hidden>분석 후 정답으로 수정하고 내려받으세요. 저장 전 테스트 기록이며 사진·메모는 포함하지 않습니다.</p></div><details class="card" id="productCard"><summary>쇼핑몰 상품 가져오기</summary><p class="small">쇼핑몰에서 단축어를 실행한 뒤 여기로 와서 <b>붙여넣기</b>를 누르세요. 사진·구매 옵션을 확인한 뒤 기존 옷장에 추가합니다.</p><button id="productPasteBtn" class="pastebtn" onclick="pasteProduct()">붙여넣기</button><p class="small pastehint">누른 뒤 버튼 위에 뜨는 작은 <b>'붙여넣기'</b>를 한 번 더 누르세요</p>
 <details><summary>처음 한 번: 단축어 설정</summary><p class="small"><a href="./shortcut-help.html" target="_blank" rel="noopener" id="shortcutHelpLink">단축어 설정 안내 열기</a> · 설정 후에는 Safari 공유 메뉴에서 실행합니다. 홈 화면 옷장을 쓰면 복사 후 평소 사용하는 옷장 앱을 직접 여세요.</p><button class="secondary" onclick="copyShortcutScript()">단축어 코드 복사</button><p id="shortcutStatus" class="small" role="status"></p><textarea id="shortcutCode" aria-label="단축어 코드" readonly hidden></textarea></details>
 <textarea id="productPayload" aria-label="가져올 상품 정보" placeholder="붙여넣기 버튼이 안 되면 여기에 길게 눌러 붙여 넣으세요"></textarea>
@@ -341,14 +346,27 @@ const OUTFIT_SLOTS=['outer','top','bottom','shoes','bag','acc'];
 function outfitCountMap(){const m=new Map();for(const o of outfits){if(!o||o.archived)continue;const sl=o.slots||{},s=new Set(OUTFIT_SLOTS.map(k=>sl[k]).filter(v=>v!==null&&v!==undefined&&v!==''));for(const id of s)m.set(id,(m.get(id)||0)+1)}return m}
 // 옷장 거르기(칩): 전체·분류·안 입어 봄(착용 0회)·코디 없음(보관 안 한 코디에 없음)·보관함. outfits.js 검색·정렬도 이 목록 순서를 쓴다
 const F_NEVER='안 입어 봄',F_NOOUT='코디 없음';
+// 중분류(v7.3): 큰 분류를 고르면 garmentKind로 나눈다. 가진 옷이 있는 종류만, 두 종류 이상일 때만. 큰 분류가 바뀌거나 그 종류의 옷이 없어지면 '전체'
+let subKind='전체',subOf='';
+function closetKinds(){if(!C.includes(filter))return [];const has=new Set(clothes.filter(c=>!c.archived&&c.category===filter).map(garmentKind)),ks=T[filter].filter(k=>has.has(k));return ks.length>1?ks:[]}
+function pickFilter(f){
+  filter=f;render();
+  const s=$('subFilters'),bar=$('filters').getBoundingClientRect().bottom;if(!s.hidden&&s.getBoundingClientRect().top<bar)window.scrollBy({top:s.getBoundingClientRect().top-bar,behavior:'instant'}); // 내려 본 상태에서 골라도 중분류 줄이 보이게
+}
+function renderSubFilters(){
+  const s=$('subFilters'),moved=subOf!==filter,ks=closetKinds();if(moved)subOf=filter;if(moved||!ks.includes(subKind))subKind='전체';
+  s.hidden=!ks.length;s.setAttribute('aria-label',filter+' 중분류');
+  s.innerHTML=ks.length?['전체',...ks].map(k=>`<button type="button" class="chip ${subKind===k?'on':''}" aria-pressed="${subKind===k}" onclick="subKind=${arg(k)};render()">${esc(k)}</button>`).join(''):'';
+  if(moved)s.scrollLeft=0;
+}
 function closetFiltered(){
   const f=filter,ofN=f===F_NOOUT?outfitCountMap():null;
-  return (f==='보관함'?clothes.filter(c=>c.archived):clothes.filter(c=>!c.archived&&(f==='전체'||c.category===f||(f===F_NEVER&&!(c.wearCount||0)&&!c.lastWorn)||(f===F_NOOUT&&!ofN.get(c.id))))).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  return (f==='보관함'?clothes.filter(c=>c.archived):clothes.filter(c=>!c.archived&&(f==='전체'||(c.category===f&&(subKind==='전체'||subOf!==f||garmentKind(c)===subKind))||(f===F_NEVER&&!(c.wearCount||0)&&!c.lastWorn)||(f===F_NOOUT&&!ofN.get(c.id))))).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
 }
 function render(){
   renderedDate=localDate();renderCounts();
   const arc=clothes.some(c=>c.archived);if(filter==='보관함'&&!arc)filter='전체';
-  $('filters').innerHTML=['전체',...(arc?['보관함']:[]),...C,F_NEVER,F_NOOUT].map(c=>`<button class="chip ${filter===c?'on':''}" onclick="filter=${arg(c)};render()">${esc(c)}</button>`).join('');
+  $('filters').innerHTML=['전체',...(arc?['보관함']:[]),...C,F_NEVER,F_NOOUT].map(c=>`<button class="chip ${filter===c?'on':''}" onclick="pickFilter(${arg(c)})">${esc(c)}</button>`).join('');renderSubFilters();
   const a=closetFiltered();
   const em=$('empty');em.style.display=a.length?'none':'block';
   if(!a.length)em.innerHTML=clothes.length?(filter==='보관함'?'보관한 옷이 없습니다.':filter===F_NEVER?'안 입어 본 옷이 없습니다.':filter===F_NOOUT?'모든 옷이 코디에 들어 있습니다.':'이 분류에 옷이 없습니다.'):'아직 등록된 옷이 없습니다.<div class="actions" style="max-width:360px;margin:14px auto 0"><button onclick="goAdd()">사진으로 옷 등록</button><button class="secondary" onclick="pickMerge()">백업 파일 가져오기</button></div>';
